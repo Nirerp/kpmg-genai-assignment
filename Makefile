@@ -1,4 +1,4 @@
-.PHONY: help setup start stop restart status test
+.PHONY: help setup start stop restart status test chat-index
 
 API_PORT ?= 8000
 UI_PORT ?= 8501
@@ -15,6 +15,7 @@ help:
 	@echo "make restart  Restart both managed services"
 	@echo "make status   Show managed service URLs"
 	@echo "make test     Run the test suite"
+	@echo "make chat-index  Build the Part 2 medical-service search index"
 
 setup:
 	uv sync --locked --extra ui
@@ -33,3 +34,6 @@ status:
 
 test:
 	uv run --all-extras python -m unittest discover -s tests -v
+
+chat-index:
+	uv run python -m scripts.build_chat_index
