@@ -14,6 +14,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Reject tracked local notes
+        run: |
+          if git ls-files --error-unmatch useful_information.md >/dev/null 2>&1; then
+            echo "Private development notes must not be tracked."
+            exit 1
+          fi
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: "3.13"
