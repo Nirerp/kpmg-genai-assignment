@@ -1,7 +1,7 @@
 """Create fictional English-filled copies of the supplied blank NII form.
 
 Run: uv run python -m scripts.generate_english_forms
-Outputs stay under the git-ignored data/synthetic directory.
+Outputs are written under data/synthetic; selected sample files are tracked.
 """
 
 import io
@@ -148,7 +148,7 @@ def _overlay(example: dict) -> bytes:
 
 
 def generate_all(source: Path = SOURCE, destination: Path = DESTINATION) -> list[tuple[Path, Path]]:
-    """Write PDFs and exact JSON references to an ignored local directory."""
+    """Write PDFs and exact JSON references to data/synthetic."""
     destination.mkdir(parents=True, exist_ok=True)
     os.chmod(destination, 0o700)
     outputs = []
