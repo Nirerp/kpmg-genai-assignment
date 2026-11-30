@@ -1,7 +1,7 @@
 """Create fictional English-filled copies of the supplied blank NII form.
 
 Run: uv run python -m scripts.generate_english_forms
-Outputs are written under data/synthetic; selected sample files are tracked.
+Outputs are written under data/phase_1/synthetic; selected sample files are tracked.
 """
 
 import io
@@ -16,8 +16,8 @@ from kpmg.form_extraction.fields import OUTPUT_TEMPLATE, normalize_output
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "data/test/283_raw.pdf"
-DESTINATION = ROOT / "data/synthetic"
+SOURCE = ROOT / "data/phase_1/test/283_raw.pdf"
+DESTINATION = ROOT / "data/phase_1/synthetic"
 PAGE_WIDTH, PAGE_HEIGHT = 612, 792
 IMAGE_WIDTH, IMAGE_HEIGHT = 1082, 1400
 INK = (0.08, 0.22, 0.43)
@@ -148,7 +148,7 @@ def _overlay(example: dict) -> bytes:
 
 
 def generate_all(source: Path = SOURCE, destination: Path = DESTINATION) -> list[tuple[Path, Path]]:
-    """Write PDFs and exact JSON references to data/synthetic."""
+    """Write PDFs and exact JSON references to data/phase_1/synthetic."""
     destination.mkdir(parents=True, exist_ok=True)
     os.chmod(destination, 0o700)
     outputs = []

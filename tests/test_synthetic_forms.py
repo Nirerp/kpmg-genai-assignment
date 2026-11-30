@@ -9,6 +9,12 @@ from scripts.generate_english_forms import generate_all
 
 
 class SyntheticFormTests(unittest.TestCase):
+    def test_generator_uses_repository_blank_form_by_default(self):
+        with tempfile.TemporaryDirectory() as directory:
+            outputs = generate_all(destination=Path(directory))
+            self.assertEqual({path.stem for path, _ in outputs}, {"english_full", "english_sparse"})
+            self.assertTrue(all(len(PdfReader(path).pages) == 2 for path, _ in outputs))
+
     def test_generator_creates_two_distinct_two_page_forms_and_references(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "blank.pdf"
