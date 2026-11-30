@@ -16,7 +16,6 @@ LOGO = Path(__file__).resolve().parent / "assets/kpmg-logo.svg"
 st.set_page_config(page_title="KPMG | Form 283 extraction", page_icon="📄", layout="centered")
 st.image(str(LOGO), width=145, alt="KPMG logo")
 st.title("Form 283 extraction")
-st.caption("KPMG AI Engineer assignment demo")
 st.write("Upload a completed National Insurance form, then review its extracted fields.")
 
 with st.container(border=True):
