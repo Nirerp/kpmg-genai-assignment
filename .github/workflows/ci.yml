@@ -14,6 +14,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Reject private notes in commit history
+        run: |
+          if git log -1 --format=%H HEAD -- useful_information.md | grep -q .; then
+            echo "Private development notes must not appear in commit history."
+            exit 1
+          fi
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: "3.13"
