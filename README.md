@@ -43,6 +43,8 @@ uv run --extra ui streamlit run streamlit_app.py
 
 The UI connects to `http://127.0.0.1:8000` by default. Set `EXTRACTION_API_URL` in the UI process if the API is elsewhere. Azure credentials are used by the API; the UI does not need them. Upload one PDF/JPG, click **Extract fields**, then inspect or download the JSON.
 
+The assignment demo uses only Streamlit for its interface and theme. Its local KPMG logo asset comes from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:KPMG_blue_logo.svg); no separate frontend build tools are needed.
+
 - `GET /health` reports process health without contacting Azure.
 - `POST /v1/extractions` accepts one multipart field named `file` containing a PDF or JPG, up to 20 MiB. Its response body is the requested JSON, with no wrapper.
 - Documents whose OCR evidence exceeds the single-request budget return HTTP 413. Long-document batching is outside the current form scope.
@@ -82,6 +84,7 @@ tests/                  API and extraction contract tests
 src/kpmg/ui/            HTTP client for the Streamlit UI
 streamlit_app.py        Upload and JSON result interface
 .streamlit/config.toml  UI color and typography theme
+assets/kpmg-logo.svg  Local logo asset used by the UI
 data/training/          Development example and draft reference
 data/test/              Held-out test documents and generated outputs
 prototypes/             Earlier direct-to-Azure Streamlit prototype
