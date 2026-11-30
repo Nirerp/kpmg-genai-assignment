@@ -17,6 +17,7 @@ from openai import APIError
 from pydantic import BaseModel, Field
 
 from .index import open_index
+from .collection import CollectionError, collect_turn
 from .kb import HMOS, TIERS
 from .profile import profile_issues
 from .qa import ChatService, GroundingError
@@ -35,8 +36,9 @@ class Message(BaseModel):
 class TurnRequest(BaseModel):
     phase: Literal["collect", "qa"]
     message: str = Field(min_length=1, max_length=2000)
-    profile: dict[str, str | int] = Field(default_factory=dict)
+    profile: dict[str, str | int | None] = Field(default_factory=dict)
     confirmed: bool = False
+    awaiting_confirmation: bool = False
     history: list[Message] = Field(default_factory=list, max_length=40)
 
 
@@ -53,8 +55,9 @@ class Citation(BaseModel):
 class TurnResponse(BaseModel):
     phase: Literal["collect", "qa"]
     reply: str
-    profile: dict[str, str | int]
+    profile: dict[str, str | int | None]
     confirmed: bool
+    awaiting_confirmation: bool = False
     citations: list[Citation]
     request_id: str
 
@@ -130,7 +133,34 @@ def ready() -> dict[str, str]:
 @app.post("/v1/medical-chat/turn", response_model=TurnResponse)
 async def turn(request: TurnRequest, service: ChatService = Depends(get_chat_service)):
     if request.phase == "collect":
-        raise HTTPException(status_code=501, detail="Collection phase is not implemented yet")
+        try:
+            result = await collect_turn(
+                service._client(), request.message, request.profile,
+                [message.model_dump() for message in request.history],
+                request.awaiting_confirmation,
+            )
+        except CollectionError as error:
+            logger.error("collection_failed", extra={
+                "event": "collection_failed", "phase": "collect",
+                "request_id": request_id_var.get(), "trace_id": trace_id(),
+                "error_type": type(error).__name__,
+            })
+            raise HTTPException(status_code=502, detail="Could not collect profile") from error
+        except (APIError, TimeoutError) as error:
+            logger.error("collection_failed", extra={
+                "event": "collection_failed", "phase": "collect",
+                "request_id": request_id_var.get(), "trace_id": trace_id(),
+                "error_type": type(error).__name__,
+            })
+            raise HTTPException(status_code=502, detail="Collection service unavailable") from error
+        except ValueError as error:
+            raise HTTPException(status_code=503, detail="Azure settings unavailable") from error
+        return TurnResponse(
+            phase=result.phase, reply=result.reply, profile=result.profile,
+            confirmed=result.confirmed,
+            awaiting_confirmation=result.awaiting_confirmation,
+            citations=[], request_id=request_id_var.get(),
+        )
     hmo = request.profile.get("hmoName")
     tier = request.profile.get("insuranceTier")
     if not request.confirmed or profile_issues(request.profile):
