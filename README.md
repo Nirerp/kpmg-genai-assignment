@@ -68,10 +68,10 @@ The LLM sees OCR output, not the original image. A wrong OCR digit can therefore
 You can also call the API directly with the included development form:
 
 ```bash
-mkdir -p data/output
+mkdir -p data/phase_1/output
 umask 077
-curl -sS -F "file=@data/training/283_ex1.pdf" \
-  http://127.0.0.1:8000/v1/extractions > data/output/extracted.json
+curl -sS -F "file=@data/phase_1/training/283_ex1.pdf" \
+  http://127.0.0.1:8000/v1/extractions > data/phase_1/output/extracted.json
 ```
 
 `GET /health` checks that the API process is running; it does not contact Azure. FastAPI's interactive API page is at `http://127.0.0.1:8000/docs`.
@@ -86,14 +86,14 @@ To measure accuracy, a result needs a reference checked against the PDF. The loc
 
 ### Run the English-form evaluation
 
-The blank form is at `data/test/283_raw.pdf`. With the API running, run:
+The blank form is at `data/phase_1/test/283_raw.pdf`. With the API running, run:
 
 ```bash
 uv run python -m scripts.generate_english_forms
 uv run python -m scripts.evaluate_english_forms
 ```
 
-The generated forms are fictional, typed English entries on the Hebrew-labeled template. The script calls the live Azure-backed API and writes PDFs, reference JSON, and results to `data/synthetic/`. The committed extracted JSON files are snapshots of earlier runs; later runs may differ. This tests a controlled case, not handwriting or a different form layout.
+The generated forms are fictional, typed English entries on the Hebrew-labeled template. The script calls the live Azure-backed API and writes PDFs, reference JSON, and results to `data/phase_1/synthetic/`. The committed extracted JSON files are snapshots of earlier runs; later runs may differ. This tests a controlled case, not handwriting or a different form layout.
 
 ## Error handling
 
@@ -127,10 +127,12 @@ The generated forms are fictional, typed English entries on the Hebrew-labeled t
 │   └── ui/
 │       └── api_client.py           Streamlit's HTTP client
 ├── tests/                           API, field, UI, and synthetic-form tests
-├── data/                            Committed examples; new files ignored by Git
-│   ├── training/
-│   ├── test/
-│   └── synthetic/
+├── data/                            Phase 1 examples
+│   ├── README.md
+│   ├── phase_1/
+│   │   ├── training/              Filled development form and references
+│   │   ├── test/                  Held-out forms and blank template
+│   │   └── synthetic/             Fictional English-filled examples
 ├── prototypes/
 │   └── streamlit_direct.py          Earlier direct-to-Azure prototype
 ├── streamlit_app.py                 Streamlit entry point
@@ -139,6 +141,6 @@ The generated forms are fictional, typed English entries on the Hebrew-labeled t
 └── uv.lock
 ```
 
-The selected files under `data/` are committed so reviewers can inspect the examples. Git still ignores any new files there, including `data/output/`; add new examples deliberately. The submitted app uses `streamlit_app.py`; the prototype is kept for reference.
+The phase 1 files support the extraction service and English-form evaluation. Selected files under `data/` are committed so reviewers can inspect the examples. Git still ignores any new files there, including `data/phase_1/output/`; add new examples deliberately. The submitted app uses `streamlit_app.py`; the prototype is kept for reference.
 
 Run the tests with `uv run --all-extras python -m unittest discover -s tests -v`.
