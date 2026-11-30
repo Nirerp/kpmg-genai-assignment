@@ -4,10 +4,11 @@ Updated: 2026-11-30. Record findings here without credentials or personal form v
 
 ## Current status
 
-- Part 1 now runs as a FastAPI microservice: PDF/JPG upload → Azure Document Intelligence `prebuilt-layout` OCR → Azure OpenAI structured extraction → the required English-keyed JSON.
+- Part 1 runs as a Streamlit UI backed by a FastAPI microservice: PDF/JPG upload → Azure Document Intelligence `prebuilt-layout` OCR → Azure OpenAI structured extraction → the required English-keyed JSON.
 - The latest development extraction is `data/training/283_ex1.extracted.json`. It has all 35 required string fields: 30 filled and 5 empty. All values match the **draft** manual reference, including `"signature": ""`. The ID still has a checksum warning.
 - The first untouched test run used `data/test/283_ex2.pdf`; its output is `data/test/283_ex2.extracted.json`. It has the valid 35-field structure, but no reviewed reference exists yet, so its field accuracy is unknown.
-- Twelve local tests pass. A real PDF sent through the FastAPI endpoint returned HTTP 200 and all 35 values matched the corrected development reference. The earlier direct Streamlit prototype is preserved in `prototypes/` for later UI work.
+- Twenty-six local tests pass. A real PDF sent through the FastAPI endpoint returned HTTP 200 and all 35 values matched the corrected development reference. The earlier direct Streamlit prototype remains in `prototypes/`; `streamlit_app.py` is the current UI.
+- Two fictional English-filled forms and their references are generated locally under ignored `data/synthetic/`. Both matched all 35 reference fields in the latest live run; see finding 12 for limits.
 
 ## Assignment constraints and files
 
@@ -15,7 +16,7 @@ Updated: 2026-11-30. Record findings here without credentials or personal form v
 - Use the official `azure-ai-documentintelligence` and `openai` (`AzureOpenAI`) Python packages. Do not use LangChain or another LLM orchestration framework. Azure MCP is a development tool, not a runtime dependency.
 - The assignment contact confirmed that custom Document Intelligence training is unnecessary; the prebuilt model and Azure OpenAI deployments already exist.
 - `src/kpmg/form_extraction/field_aliases.json` maps English JSON paths to Hebrew labels. `data/training/283_ex1.pdf` is the development example. `data/training/283_ex1.reference.json` is a **draft** manual reference, with uncertainties described in `283_ex1.review.md`.
-- `283_ex2.pdf` has now had one inference-only test run; its output has not been used to change the prompt. `283_ex3.pdf` remains untouched. Filled PDFs and reference files under `data/` are not currently ignored by Git; decide whether they belong in a submission before staging.
+- `283_ex2.pdf` has now had one inference-only test run; its output has not been used to change the prompt. `283_ex3.pdf` remains untouched. All PDFs and references under `data/` are ignored by Git.
 
 ## Findings and decisions
 
@@ -72,8 +73,8 @@ Updated: 2026-11-30. Record findings here without credentials or personal form v
 
 - **Problem:** The assignment needs an upload interface and a defensible accuracy estimate.
 - **What happened:** Early comparisons changed as OCR, checkbox interpretation, and the draft reference were corrected. One development form cannot establish general accuracy.
-- **How we fixed it:** The direct Streamlit prototype was moved to `prototypes/streamlit_direct.py`. The new FastAPI service accepts PDF/JPG, calls both Azure services, and returns the exact JSON body. Local tests cover the HTTP boundary, normalization, comparison, warnings, and upload checks. Run filled test forms without tuning on them and create reviewed references before measuring accuracy.
-- **Notes:** Hebrew has been exercised; English-filled forms remain untested. The older Streamlit server health check passed, but its upload flow has not been exercised interactively and it is not the current service entry point. Report OCR errors separately from mapping errors and state the small sample size.
+- **How we fixed it:** The direct Streamlit prototype was moved to `prototypes/streamlit_direct.py`. The FastAPI service accepts PDF/JPG, calls both Azure services, and returns the exact JSON body. The current Streamlit UI calls that service. Local tests cover the HTTP boundary, normalization, comparison, warnings, upload checks, and UI flow. Run filled test forms without tuning on them and create reviewed references before measuring accuracy.
+- **Notes:** Hebrew and two synthetic English-filled forms have been exercised. The user manually confirmed the current Streamlit upload flow with `283_ex2.pdf`. Report OCR errors separately from mapping errors and state the small sample size.
 
 ### 9. First held-out form run
 
@@ -87,7 +88,7 @@ Updated: 2026-11-30. Record findings here without credentials or personal form v
 - **Problem:** OCR, Azure OpenAI extraction, upload handling, and an early Streamlit UI were coupled at the repository root. We needed a stable backend interface before building the final UI.
 - **What happened:** The existing direct UI called both Azure services itself. The assignment's required output is the exact nested JSON, so adding an API wrapper around the fields would change the contract.
 - **How we fixed it:** Moved the extraction code into `src/kpmg/form_extraction/`: `ocr.py` for Document Intelligence, `fields.py` for Azure OpenAI and validation, `pipeline.py` for orchestration/configuration, and `api.py` for FastAPI. Moved the JSON template and aliases into the package so they ship with it. `POST /v1/extractions` accepts a multipart `file` and returns the fields directly; `GET /health` does not require Azure. Preserved the old UI in `prototypes/streamlit_direct.py` and made Streamlit an optional dependency.
-- **Notes:** The endpoint rejects invalid PDF/JPG content before Azure calls and limits uploads to 20 MiB. Twelve tests pass, and the built wheel includes both JSON resource files. A real request over a running Uvicorn server with `283_ex1.pdf` returned HTTP 200, a valid 35-field schema, five empty values, zero differences from the corrected **draft** reference, and the known ID checksum warning. The service should be the source used by the future Streamlit UI; it has not been deployed.
+- **Notes:** The endpoint rejects invalid PDF/JPG content before Azure calls and limits uploads to 20 MiB. A real request over a running Uvicorn server with `283_ex1.pdf` returned HTTP 200, a valid 35-field schema, five empty values, zero differences from the corrected **draft** reference, and the known ID checksum warning. The current Streamlit UI uses this service; it has not been deployed.
 
 ### 11. OCR response boundary cases
 
@@ -96,6 +97,13 @@ Updated: 2026-11-30. Record findings here without credentials or personal form v
 - **How we fixed it:** Page dimensions now use optional access. The serialized field-alias and OCR evidence payload is limited to 50,000 characters before the model call; the API returns HTTP 413 with a clear message if it is larger.
 - **Notes:** This is a conservative request-size guard, not token counting or document batching. Typical two-page assignment forms pass. Longer documents need a page-batching and merge design if they become part of the requirements.
 
+### 12. English-filled synthetic forms and checkbox geometry
+
+- **Problem:** Hebrew-filled examples worked, but we lacked evidence that English text filled into the same form would map correctly. The right-to-left checkbox rows were also prone to selecting an adjacent option.
+- **What happened:** We generated two two-page fictional forms from the supplied blank PDF: one mostly filled and one intentionally sparse. The first live run gave valid schemas but only 30/35 and 34/35 exact reference matches. The initially drawn phone strings crossed cell lines and OCR misread digits. After placing each digit inside its cell and correcting the sparse accident-location reference to the full printed label, the baseline was 33/35 and 35/35. The full form still misread gender and health-fund choices. Document Intelligence correctly detected the selected marks; the nearest printed option was consistently to the left of each selected box in page coordinates.
+- **How we fixed it:** `scripts/generate_english_forms.py` now places fictional English values and checkbox marks on the blank form and writes exact JSON references to `data/synthetic/`. `compact_layout` adds geometric `selectedLabels` evidence for selected boxes; the prompt uses it for checkbox fields. `scripts/evaluate_english_forms.py` runs both forms through the local API and compares all 35 fields. Two consecutive live evaluations matched 35/35 for both synthetic forms, with valid schemas and no format warnings. A regression run of the Hebrew development form also matched its 35-field draft reference; its known ID checksum warning remained.
+- **Notes:** These are digitally typed English values on the original Hebrew-labeled template, not English handwriting or a different form layout. They verify this controlled case only; they do not establish population accuracy. Files under `data/synthetic/` are ignored by Git. Recreate them with `uv run python -m scripts.generate_english_forms`; start the API and run `uv run python -m scripts.evaluate_english_forms` to repeat the live check.
+
 ## Next steps
 
-Review the `283_ex2.pdf` output and make a reference if an accuracy score is needed. Then run `283_ex3.pdf` without tuning on either test form. Record each new finding with **Problem**, **What happened**, **How we fixed it**, and **Notes**.
+Review the `283_ex2.pdf` output and make a reference if an accuracy score is needed. Then run `283_ex3.pdf` without tuning on either test form. Test handwritten English separately if available. Record each new finding with **Problem**, **What happened**, **How we fixed it**, and **Notes**.
