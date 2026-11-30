@@ -32,6 +32,28 @@ class StreamlitAppTests(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertEqual(len(app.json), 0)
 
+    def test_same_bytes_with_new_filename_clears_result(self):
+        with patch("kpmg.ui.api_client.extract_document", return_value={"firstName": "דני"}):
+            app = AppTest.from_file(str(APP)).run()
+            app.file_uploader[0].set_value(("first.pdf", b"%PDF-1.7", "application/pdf")).run()
+            app.button[0].click().run()
+            app.file_uploader[0].set_value(("second.pdf", b"%PDF-1.7", "application/pdf")).run()
+
+        self.assertFalse(app.exception)
+        self.assertEqual(len(app.json), 0)
+        self.assertNotIn("extraction_result", app.session_state)
+
+    def test_removing_upload_clears_result_from_session(self):
+        with patch("kpmg.ui.api_client.extract_document", return_value={"firstName": "דני"}):
+            app = AppTest.from_file(str(APP)).run()
+            app.file_uploader[0].set_value(("form.pdf", b"%PDF-1.7", "application/pdf")).run()
+            app.button[0].click().run()
+            app.file_uploader[0].set_value(None).run()
+
+        self.assertFalse(app.exception)
+        self.assertEqual(len(app.json), 0)
+        self.assertNotIn("extraction_result", app.session_state)
+
     def test_api_failure_is_shown_without_result(self):
         with patch(
             "kpmg.ui.api_client.extract_document",

@@ -18,6 +18,10 @@ st.write("Upload a filled PDF or JPG form to extract its fields as JSON.")
 uploaded = st.file_uploader("Form", type=["pdf", "jpg", "jpeg"])
 contents = uploaded.getvalue() if uploaded is not None else None
 fingerprint = hashlib.sha256(contents).hexdigest() if contents is not None else None
+identity = (uploaded.name, fingerprint) if uploaded is not None else None
+if st.session_state.get("upload_identity") != identity:
+    st.session_state.pop("extraction_result", None)
+    st.session_state["upload_identity"] = identity
 
 if uploaded is not None:
     st.caption(f"Selected: {uploaded.name} · {len(contents) / 1024 / 1024:.1f} MiB")
@@ -34,7 +38,7 @@ if st.button("Extract fields", type="primary", disabled=not can_extract):
                 base_url=os.getenv("EXTRACTION_API_URL", "http://127.0.0.1:8000"),
             )
         st.session_state["extraction_result"] = {
-            "fingerprint": fingerprint,
+            "identity": identity,
             "fields": result,
         }
     except api_client.ExtractionError as error:
@@ -42,7 +46,7 @@ if st.button("Extract fields", type="primary", disabled=not can_extract):
         st.error(str(error))
 
 saved = st.session_state.get("extraction_result")
-if saved is not None and fingerprint is not None and saved["fingerprint"] == fingerprint:
+if saved is not None and identity is not None and saved["identity"] == identity:
     st.subheader("Extracted JSON")
     st.json(saved["fields"])
     st.download_button(
