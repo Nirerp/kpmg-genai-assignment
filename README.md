@@ -127,12 +127,13 @@ The generated forms are fictional, typed English entries on the Hebrew-labeled t
 │   └── ui/
 │       └── api_client.py           Streamlit's HTTP client
 ├── tests/                           API, field, UI, and synthetic-form tests
-├── data/                            Phase 1 examples
+├── data/                            Phase-specific examples and sources
 │   ├── README.md
 │   ├── phase_1/
 │   │   ├── training/              Filled development form and references
 │   │   ├── test/                  Held-out forms and blank template
 │   │   └── synthetic/             Fictional English-filled examples
+│   └── phase_2/                    Six medical-service HTML source files
 ├── prototypes/
 │   └── streamlit_direct.py          Earlier direct-to-Azure prototype
 ├── streamlit_app.py                 Streamlit entry point
@@ -141,6 +142,6 @@ The generated forms are fictional, typed English entries on the Hebrew-labeled t
 └── uv.lock
 ```
 
-The phase 1 files support the extraction service and English-form evaluation. Selected files under `data/` are committed so reviewers can inspect the examples. Git still ignores any new files there, including `data/phase_1/output/`; add new examples deliberately. The submitted app uses `streamlit_app.py`; the prototype is kept for reference.
+The phase 1 files support the extraction service and English-form evaluation. The six phase 2 HTML files are source material for the planned medical-services chatbot; the current app does not load them. Selected files under `data/` are committed so reviewers can inspect the examples. Git still ignores any new files there, including `data/phase_1/output/`; add new examples deliberately. The submitted app uses `streamlit_app.py`; the prototype is kept for reference.
 
 Run the tests with `uv run --all-extras python -m unittest discover -s tests -v`.
