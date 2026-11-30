@@ -15,6 +15,7 @@ wheels/
 *.key
 credentials.json
 assignment/
+# Keep new local form files private; selected examples are already tracked.
 data/
 .run/
 useful_information.md

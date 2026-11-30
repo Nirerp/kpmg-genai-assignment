@@ -1,7 +1,7 @@
 """Compare generated English-filled forms with a running extraction API.
 
 Run the API first, then: uv run python -m scripts.evaluate_english_forms
-Generated PDFs, references, and results stay in git-ignored data/synthetic.
+Generated PDFs, references, and results are written under data/synthetic.
 """
 
 import json

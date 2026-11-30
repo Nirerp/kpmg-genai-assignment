@@ -1,0 +1,49 @@
+{
+  "lastName": "DEMO",
+  "firstName": "BEN",
+  "idNumber": "234567899",
+  "gender": "זכר",
+  "dateOfBirth": {
+    "day": "23",
+    "month": "02",
+    "year": "1984"
+  },
+  "address": {
+    "street": "PINE ROAD",
+    "houseNumber": "7",
+    "entrance": "",
+    "apartment": "",
+    "city": "MOCKTON",
+    "postalCode": "",
+    "poBox": ""
+  },
+  "landlinePhone": "",
+  "mobilePhone": "",
+  "jobType": "OFFICE CLERK",
+  "dateOfInjury": {
+    "day": "01",
+    "month": "11",
+    "year": "2025"
+  },
+  "timeOfInjury": "14:15",
+  "accidentLocation": "ת. דרכים בדרך לעבודה/מהעבודה",
+  "accidentAddress": "7 PINE ROAD, MOCKTON",
+  "accidentDescription": "TRIPPED ON A CURB ON THE WAY TO WORK",
+  "injuredBodyPart": "RIGHT ANKLE",
+  "signature": "",
+  "formFillingDate": {
+    "day": "02",
+    "month": "11",
+    "year": "2025"
+  },
+  "formReceiptDateAtClinic": {
+    "day": "",
+    "month": "",
+    "year": ""
+  },
+  "medicalInstitutionFields": {
+    "healthFundMember": "",
+    "natureOfAccident": "",
+    "medicalDiagnoses": ""
+  }
+}

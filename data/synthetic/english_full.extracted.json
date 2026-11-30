@@ -1,0 +1,49 @@
+{
+  "lastName": "SAMPLE",
+  "firstName": "ALICE",
+  "idNumber": "123456782",
+  "gender": "נקבה",
+  "dateOfBirth": {
+    "day": "07",
+    "month": "09",
+    "year": "1991"
+  },
+  "address": {
+    "street": "OAK STREET",
+    "houseNumber": "12",
+    "entrance": "A",
+    "apartment": "4",
+    "city": "TESTVILLE",
+    "postalCode": "1234567",
+    "poBox": ""
+  },
+  "landlinePhone": "031234567",
+  "mobilePhone": "0501234567",
+  "jobType": "WAREHOUSE WORKER",
+  "dateOfInjury": {
+    "day": "14",
+    "month": "04",
+    "year": "2025"
+  },
+  "timeOfInjury": "09:30",
+  "accidentLocation": "במפעל",
+  "accidentAddress": "12 OAK STREET, TESTVILLE",
+  "accidentDescription": "SLIPPED ON A WET FLOOR WHILE CARRYING A BOX",
+  "injuredBodyPart": "LEFT WRIST",
+  "signature": "present",
+  "formFillingDate": {
+    "day": "15",
+    "month": "04",
+    "year": "2025"
+  },
+  "formReceiptDateAtClinic": {
+    "day": "16",
+    "month": "04",
+    "year": "2025"
+  },
+  "medicalInstitutionFields": {
+    "healthFundMember": "מכבי",
+    "natureOfAccident": "",
+    "medicalDiagnoses": ""
+  }
+}
