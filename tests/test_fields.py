@@ -107,6 +107,21 @@ class OutputContractTests(unittest.TestCase):
         ocr = {"content": "hello", "pages": [{"pageNumber": 1, "lines": []}]}
         self.assertEqual(part1.compact_layout(ocr)["pages"][0]["page"], 1)
 
+    def test_selected_checkbox_uses_nearest_label_on_its_left(self):
+        # Catches choosing the adjacent option on the right in the RTL template.
+        part1 = part1_module()
+        ocr = {"pages": [{
+            "pageNumber": 1,
+            "lines": [
+                {"content": "נקבה", "polygon": [5.96, 3.98, 6.26, 3.98, 6.26, 4.06, 5.96, 4.06]},
+                {"content": "זכר", "polygon": [6.74, 3.98, 6.94, 3.98, 6.94, 4.06, 6.74, 4.06]},
+            ],
+            "selectionMarks": [{
+                "state": "selected", "polygon": [6.34, 3.94, 6.44, 3.94, 6.44, 4.02, 6.34, 4.02],
+            }],
+        }]}
+        self.assertEqual(part1.compact_layout(ocr)["pages"][0]["selectedLabels"], ["נקבה"])
+
     def test_excessive_ocr_evidence_is_rejected_before_model_call(self):
         # Catches sending an unbounded OCR response to Azure OpenAI.
         part1 = part1_module()

@@ -57,6 +57,17 @@ curl -sS -F "file=@data/training/283_ex1.pdf" http://127.0.0.1:8000/v1/extractio
 
 The service checks file type before calling Azure. Internal validation checks the exact JSON structure; `validate_output` can also compare a result to a reviewed reference and flag ID or phone format issues. A valid structure alone does not establish field accuracy.
 
+### Synthetic English examples
+
+Place the supplied blank `283_raw.pdf` at `data/test/283_raw.pdf`, then run:
+
+```bash
+uv run python -m scripts.generate_english_forms
+uv run python -m scripts.evaluate_english_forms  # while the API is running
+```
+
+The generated PDFs, reference JSON, and extracted JSON stay in ignored `data/synthetic/`. These are fictional, digitally typed English entries on the Hebrew-labeled form. They test that controlled case, not handwriting or a different layout. The evaluation command calls the live Azure-backed API.
+
 ### Repository structure
 
 ```text
