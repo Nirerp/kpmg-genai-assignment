@@ -7,7 +7,7 @@ Updated: 2026-11-30. Record findings here without credentials or personal form v
 - Part 1 runs as a Streamlit UI backed by a FastAPI microservice: PDF/JPG upload → Azure Document Intelligence `prebuilt-layout` OCR → Azure OpenAI structured extraction → the required English-keyed JSON.
 - The latest development extraction is `data/training/283_ex1.extracted.json`. It has all 35 required string fields: 30 filled and 5 empty. All values match the **draft** manual reference, including `"signature": ""`. The ID still has a checksum warning.
 - The first untouched test run used `data/test/283_ex2.pdf`; its output is `data/test/283_ex2.extracted.json`. It has the valid 35-field structure, but no reviewed reference exists yet, so its field accuracy is unknown.
-- Twenty-five local tests pass. A real PDF sent through the FastAPI endpoint returned HTTP 200 and all 35 values matched the corrected development reference. The earlier direct Streamlit prototype remains in `prototypes/`; `streamlit_app.py` is the current UI.
+- Twenty-six local tests pass. A real PDF sent through the FastAPI endpoint returned HTTP 200 and all 35 values matched the corrected development reference. The earlier direct Streamlit prototype remains in `prototypes/`; `streamlit_app.py` is the current UI.
 - Two fictional English-filled forms and their references are generated locally under ignored `data/synthetic/`. Both matched all 35 reference fields in the latest live run; see finding 12 for limits.
 
 ## Assignment constraints and files

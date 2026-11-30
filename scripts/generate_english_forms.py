@@ -156,6 +156,13 @@ def generate_all(source: Path = SOURCE, destination: Path = DESTINATION) -> list
         reader = PdfReader(source)
         if len(reader.pages) != 2:
             raise ValueError("Expected the supplied two-page blank form")
+        if any(
+            abs(float(page.mediabox.width) - PAGE_WIDTH) > 0.5
+            or abs(float(page.mediabox.height) - PAGE_HEIGHT) > 0.5
+            or int(page.get("/Rotate", 0)) % 360
+            for page in reader.pages
+        ):
+            raise ValueError("Unexpected page size or rotation for the blank form")
         overlay = PdfReader(io.BytesIO(_overlay(example)))
         writer = PdfWriter(clone_from=source)
         writer.pages[0].merge_page(overlay.pages[0])

@@ -35,6 +35,17 @@ class SyntheticFormTests(unittest.TestCase):
             self.assertEqual(sparse["signature"], "")
             self.assertEqual(sparse["mobilePhone"], "")
 
+    def test_generator_rejects_wrong_page_geometry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "wrong-size.pdf"
+            writer = PdfWriter()
+            writer.add_blank_page(width=500, height=792)
+            writer.add_blank_page(width=612, height=792)
+            with source.open("wb") as file:
+                writer.write(file)
+            with self.assertRaisesRegex(ValueError, "page size or rotation"):
+                generate_all(source, Path(directory) / "output")
+
 
 if __name__ == "__main__":
     unittest.main()
