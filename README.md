@@ -6,15 +6,9 @@ The app has two processes: a FastAPI service that reads the form, and a Streamli
 
 ## Run it locally
 
-You need Python 3.13+, [`uv`](https://docs.astral.sh/uv/), and access to the Azure resources supplied for the assignment.
+You need Python 3.13+, [`uv`](https://docs.astral.sh/uv/), GNU Make, and access to the Azure resources supplied for the assignment. The Makefile launcher currently uses Linux process information; the manual commands below work without it.
 
-1. Install the project and UI dependencies:
-
-   ```bash
-   uv sync --extra ui
-   ```
-
-2. Create `.env` in the repository root. Use your own endpoint, keys, deployment name, and API version:
+1. Create `.env` in the repository root. Use your own endpoint, keys, deployment name, and API version:
 
    ```dotenv
    DOCUMENTINTELLIGENCE_ENDPOINT=...
@@ -27,19 +21,38 @@ You need Python 3.13+, [`uv`](https://docs.astral.sh/uv/), and access to the Azu
 
    `.env` is ignored by Git. Keep the keys local.
 
-3. Start the API in one terminal:
+2. Install dependencies and start both services:
 
    ```bash
-   uv run uvicorn kpmg.form_extraction.api:app --host 127.0.0.1 --port 8000
+   make setup
+   make start
    ```
 
-4. Start Streamlit in another terminal:
+   Open the Streamlit URL printed by `make start` (normally `http://127.0.0.1:8501`). Upload a PDF or JPG, then select **Extract fields** to review or download the JSON.
+
+3. When you are done, stop only the services started by `make start`:
 
    ```bash
-   uv run --extra ui streamlit run streamlit_app.py
+   make stop
    ```
 
-Open the URL Streamlit prints, upload a PDF or JPG, and select **Extract fields**. You can review the JSON on the page or download it. **Both processes need to be running:** the page calls the API at `http://127.0.0.1:8000` by default. If your API uses a different address, set `EXTRACTION_API_URL` in the Streamlit process.
+`make status` shows the managed URLs; `make restart` stops and starts both services; `make test` runs the test suite. Logs and process IDs stay in the ignored `.run/` directory. If you already started the API or Streamlit manually on the default ports, stop those terminals first. The launcher will not stop processes it did not start.
+
+If you need different ports, use `make start API_PORT=8009 UI_PORT=8509` and pass the same values to `make restart`. `make stop` reads the ports from its saved state.
+
+### Run without Make
+
+Start the API in one terminal and Streamlit in another:
+
+```bash
+uv run uvicorn kpmg.form_extraction.api:app --host 127.0.0.1 --port 8000
+```
+
+```bash
+uv run --extra ui streamlit run streamlit_app.py
+```
+
+The page calls `http://127.0.0.1:8000` by default. Set `EXTRACTION_API_URL` in the Streamlit process if your API is elsewhere. Both processes must stay running while you use the page.
 
 The interface uses only Streamlit and a local [KPMG logo asset](https://commons.wikimedia.org/wiki/File:KPMG_blue_logo.svg).
 
@@ -100,6 +113,7 @@ The generated forms are fictional, typed English entries on the Hebrew-labeled t
 ├── assets/
 │   └── kpmg-logo.svg              Local logo
 ├── scripts/
+│   ├── dev_server.py               Start and stop local services
 │   ├── generate_english_forms.py  Make synthetic English-filled PDFs
 │   └── evaluate_english_forms.py  Compare their results with references
 ├── src/kpmg/
@@ -120,6 +134,7 @@ The generated forms are fictional, typed English entries on the Hebrew-labeled t
 ├── prototypes/
 │   └── streamlit_direct.py          Earlier direct-to-Azure prototype
 ├── streamlit_app.py                 Streamlit entry point
+├── Makefile                         Local setup, run, and test commands
 ├── pyproject.toml
 └── uv.lock
 ```
