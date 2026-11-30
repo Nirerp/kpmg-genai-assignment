@@ -89,4 +89,4 @@ prototypes/             Earlier direct-to-Azure Streamlit prototype
 
 Run tests with `uv run --all-extras python -m unittest discover -s tests -v`.
 
-The earlier direct-to-Azure Streamlit prototype is preserved at `prototypes/streamlit_direct.py`; use `streamlit_app.py` for the service-backed flow. Development findings and known limitations are in [useful_information.md](useful_information.md).
+The earlier direct-to-Azure Streamlit prototype is preserved at `prototypes/streamlit_direct.py`; use `streamlit_app.py` for the service-backed flow. Personal development notes, if present, stay in the local ignored `useful_information.md` file.
