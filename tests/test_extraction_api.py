@@ -81,6 +81,28 @@ class ExtractionApiTests(unittest.TestCase):
             api.app.dependency_overrides.clear()
 
         self.assertEqual(response.status_code, 413)
+        self.assertEqual(response.json()["detail"]["code"], "document_too_complex")
+
+    def test_unrelated_pdf_reports_unsupported_form(self):
+        # A valid PDF with unrelated content must not be reported as an oversized upload.
+        api = api_module()
+        from kpmg.form_extraction.pipeline import UnsupportedFormError
+
+        class Extractor:
+            def extract(self, filename, contents):
+                raise UnsupportedFormError("Form 283 markers were not found")
+
+        api.app.dependency_overrides[api.get_extractor] = lambda: Extractor()
+        try:
+            response = TestClient(api.app).post(
+                "/v1/extractions",
+                files={"file": ("guide.pdf", b"%PDF-1.7\nnot a form", "application/pdf")},
+            )
+        finally:
+            api.app.dependency_overrides.clear()
+
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["detail"]["code"], "unsupported_form")
 
 
 if __name__ == "__main__":

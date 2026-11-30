@@ -9,7 +9,7 @@ from openai import APIError
 
 from .ocr import validate_upload
 from .fields import EvidenceTooLargeError
-from .pipeline import ConfigurationError, ExtractionPipeline
+from .pipeline import ConfigurationError, ExtractionPipeline, UnsupportedFormError
 
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
@@ -43,7 +43,15 @@ def extract_document(
         raise HTTPException(status_code=400, detail=str(error)) from error
     try:
         return extractor.extract(file.filename or "", contents)
+    except UnsupportedFormError as error:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "unsupported_form", "message": str(error)},
+        ) from error
     except EvidenceTooLargeError as error:
-        raise HTTPException(status_code=413, detail=str(error)) from error
+        raise HTTPException(
+            status_code=413,
+            detail={"code": "document_too_complex", "message": str(error)},
+        ) from error
     except (AzureError, APIError, ValueError) as error:
         raise HTTPException(status_code=502, detail="Document extraction failed") from error
