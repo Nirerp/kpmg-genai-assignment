@@ -2,6 +2,7 @@
 
 import json
 import os
+import unicodedata
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -24,6 +25,20 @@ REQUIRED_SETTINGS = (
 
 class ConfigurationError(RuntimeError):
     """Required Azure settings are missing."""
+
+
+class UnsupportedFormError(ValueError):
+    """OCR did not identify the expected Form 283 template."""
+
+
+def is_form_283(ocr: dict) -> bool:
+    """Require the institution, injury-date, and applicant-name labels."""
+    content = " ".join(unicodedata.normalize("NFKC", ocr.get("content") or "").split())
+    return all(label in content for label in (
+        "המוסד לביטוח לאומי",
+        "תאריך הפגיעה",
+        "שם משפחה",
+    ))
 
 
 class ExtractionPipeline:
@@ -50,6 +65,8 @@ class ExtractionPipeline:
             self.settings["DOCUMENTINTELLIGENCE_ENDPOINT"],
             self.settings["DOCUMENTINTELLIGENCE_API_KEY"],
         )
+        if not is_form_283(ocr):
+            raise UnsupportedFormError("Form 283 markers were not found")
         fields = extract_fields(ocr, ALIASES, self.client, self.settings["AZURE_OPENAI_DEPLOYMENT"])
         if not validate_output(fields)["schemaValid"]:
             raise ValueError("Extraction did not match the required JSON schema")

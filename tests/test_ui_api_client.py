@@ -41,6 +41,21 @@ class ExtractionClientTests(unittest.TestCase):
         with self.assertRaisesRegex(ExtractionError, "20 MiB"):
             extract_document("form.pdf", b"%PDF-1.7", transport=transport)
 
+    def test_oversized_ocr_text_does_not_claim_the_upload_is_20_mib(self):
+        transport = httpx.MockTransport(lambda request: httpx.Response(
+            413, json={"detail": {"code": "document_too_complex", "message": "OCR evidence exceeds the supported limit"}},
+        ))
+        with self.assertRaisesRegex(ExtractionError, "too much text") as raised:
+            extract_document("guide.pdf", b"%PDF-1.7", transport=transport)
+        self.assertNotIn("20 MiB", str(raised.exception))
+
+    def test_unrelated_pdf_gets_form_specific_feedback(self):
+        transport = httpx.MockTransport(lambda request: httpx.Response(
+            422, json={"detail": {"code": "unsupported_form", "message": "Form 283 markers were not found"}},
+        ))
+        with self.assertRaisesRegex(ExtractionError, "Form 283"):
+            extract_document("guide.pdf", b"%PDF-1.7", transport=transport)
+
     def test_server_failure_does_not_expose_internal_detail(self):
         transport = httpx.MockTransport(
             lambda request: httpx.Response(502, json={"detail": "secret internals"})

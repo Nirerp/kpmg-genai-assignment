@@ -36,7 +36,21 @@ def extract_document(
             detail = None
         raise ExtractionError(detail if isinstance(detail, str) else "The file is invalid.")
     if response.status_code == 413:
-        raise ExtractionError("The file exceeds the 20 MiB upload or document limit.")
+        try:
+            detail = response.json().get("detail")
+        except (ValueError, AttributeError):
+            detail = None
+        if isinstance(detail, dict) and detail.get("code") == "document_too_complex":
+            raise ExtractionError("This document has too much text for one extraction. Try a shorter Form 283.")
+        raise ExtractionError("The file exceeds the 20 MiB upload limit.")
+    if response.status_code == 422:
+        try:
+            detail = response.json().get("detail")
+        except (ValueError, AttributeError):
+            detail = None
+        if isinstance(detail, dict) and detail.get("code") == "unsupported_form":
+            raise ExtractionError("This document does not look like Form 283. Upload a National Insurance Form 283.")
+        raise ExtractionError("This document could not be processed. Check the file and try again.")
     if response.status_code == 503:
         raise ExtractionError("The extraction API is not configured. Check its Azure settings.")
     if response.is_error:

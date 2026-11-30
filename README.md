@@ -45,7 +45,8 @@ The UI connects to `http://127.0.0.1:8000` by default. Set `EXTRACTION_API_URL` 
 
 - `GET /health` reports process health without contacting Azure.
 - `POST /v1/extractions` accepts one multipart field named `file` containing a PDF or JPG, up to 20 MiB. Its response body is the requested JSON, with no wrapper.
-- Documents whose OCR evidence exceeds the single-request budget return HTTP 413. Long-document batching is outside the current form scope.
+- After OCR, the service checks for Form 283's institution, injury-date, and applicant-name labels. An unrelated document returns HTTP 422 before Azure OpenAI is called. A badly scanned Form 283 could also fail this check and should be reviewed manually.
+- Uploads over 20 MiB and documents whose OCR evidence exceeds the single-request budget both return HTTP 413 with distinct error codes and UI messages. Long-document batching is outside the current form scope.
 - `/docs` provides FastAPI's interactive API documentation.
 
 Example request:
