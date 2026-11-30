@@ -70,6 +70,7 @@ src/kpmg/form_extraction/
 tests/                  API and extraction contract tests
 src/kpmg/ui/            HTTP client for the Streamlit UI
 streamlit_app.py        Upload and JSON result interface
+.streamlit/config.toml  UI color and typography theme
 data/training/          Development example and draft reference
 data/test/              Held-out test documents and generated outputs
 prototypes/             Earlier direct-to-Azure Streamlit prototype

@@ -11,11 +11,12 @@ from kpmg.ui import api_client
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
-st.set_page_config(page_title="NII form extraction", page_icon="📄")
-st.title("National Insurance form extraction")
-st.write("Upload a filled PDF or JPG form to extract its fields as JSON.")
+st.set_page_config(page_title="NII form extraction", page_icon="📄", layout="centered")
+st.title("Form extraction")
+st.write("Turn a filled National Insurance form into structured JSON.")
 
-uploaded = st.file_uploader("Form", type=["pdf", "jpg", "jpeg"])
+st.subheader("Upload a form")
+uploaded = st.file_uploader("Choose a PDF or JPG", type=["pdf", "jpg", "jpeg"])
 contents = uploaded.getvalue() if uploaded is not None else None
 fingerprint = hashlib.sha256(contents).hexdigest() if contents is not None else None
 identity = (uploaded.name, fingerprint) if uploaded is not None else None
@@ -47,8 +48,10 @@ if st.button("Extract fields", type="primary", disabled=not can_extract):
 
 saved = st.session_state.get("extraction_result")
 if saved is not None and identity is not None and saved["identity"] == identity:
+    st.success("Extraction complete. Review the values against the form.")
     st.subheader("Extracted JSON")
     st.json(saved["fields"])
+    st.caption("An empty string can mean a field was blank or could not be read.")
     st.download_button(
         "Download JSON",
         data=json.dumps(saved["fields"], ensure_ascii=False, indent=2) + "\n",
