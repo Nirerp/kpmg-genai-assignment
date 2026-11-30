@@ -16,6 +16,7 @@ wheels/
 credentials.json
 assignment/
 data/
+useful_information.md
 
 # Local editor settings
 .vscode/
