@@ -1,6 +1,7 @@
 """Stateless HTTP boundary for the medical-services chatbot."""
 
 from contextlib import closing
+from functools import lru_cache
 import os
 from pathlib import Path
 import sqlite3
@@ -8,13 +9,17 @@ import time
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from opentelemetry.trace.status import Status, StatusCode
+from openai import APIError
 from pydantic import BaseModel, Field
 
 from .index import open_index
+from .kb import HMOS, TIERS
+from .profile import profile_issues
+from .qa import ChatService, GroundingError
 from .telemetry import logger, request_id_var, trace_id, tracer
 
 
@@ -52,6 +57,11 @@ class TurnResponse(BaseModel):
     confirmed: bool
     citations: list[Citation]
     request_id: str
+
+
+@lru_cache(maxsize=1)
+def get_chat_service() -> ChatService:
+    return ChatService.from_environment(ROOT)
 
 
 @app.middleware("http")
@@ -118,5 +128,45 @@ def ready() -> dict[str, str]:
 
 
 @app.post("/v1/medical-chat/turn", response_model=TurnResponse)
-async def turn(request: TurnRequest):
-    raise HTTPException(status_code=501, detail="Chat phase is not implemented yet")
+async def turn(request: TurnRequest, service: ChatService = Depends(get_chat_service)):
+    if request.phase == "collect":
+        raise HTTPException(status_code=501, detail="Collection phase is not implemented yet")
+    hmo = request.profile.get("hmoName")
+    tier = request.profile.get("insuranceTier")
+    if not request.confirmed or profile_issues(request.profile):
+        raise HTTPException(status_code=409, detail="Confirm a valid profile before Q&A")
+    try:
+        reply, citations = await service.answer(
+            request.message, str(hmo), str(tier),
+            [message.model_dump() for message in request.history],
+        )
+    except GroundingError as error:
+        logger.error("grounding_failed", extra={
+            "event": "grounding_failed", "phase": "qa",
+            "request_id": request_id_var.get(), "trace_id": trace_id(),
+            "error_type": type(error).__name__,
+        })
+        raise HTTPException(status_code=502, detail="Could not verify answer sources") from error
+    except (APIError, TimeoutError) as error:
+        logger.error("azure_chat_failed", extra={
+            "event": "azure_chat_failed", "phase": "qa",
+            "request_id": request_id_var.get(), "trace_id": trace_id(),
+            "error_type": type(error).__name__,
+        })
+        raise HTTPException(status_code=502, detail="Answer generation unavailable") from error
+    except (ValueError, OSError, sqlite3.DatabaseError) as error:
+        raise HTTPException(status_code=503, detail="Knowledge index unavailable") from error
+    return TurnResponse(phase="qa", reply=reply, profile=request.profile,
+                        confirmed=True, citations=citations,
+                        request_id=request_id_var.get())
+
+
+@app.get("/v1/medical-chat/sources/{source_id}", response_model=Citation)
+def get_source(source_id: str, service: ChatService = Depends(get_chat_service)):
+    try:
+        source = service.source(source_id)
+    except (ValueError, OSError, sqlite3.DatabaseError) as error:
+        raise HTTPException(status_code=503, detail="Knowledge index unavailable") from error
+    if source is None:
+        raise HTTPException(status_code=404, detail="Source not found")
+    return source

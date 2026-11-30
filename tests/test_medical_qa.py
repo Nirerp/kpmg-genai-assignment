@@ -1,0 +1,146 @@
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import tempfile
+import unittest
+
+from fastapi.testclient import TestClient
+
+from kpmg.medical_chat import api
+from kpmg.medical_chat.index import build_index
+from kpmg.medical_chat.qa import ChatService
+
+
+SOURCE = Path(__file__).resolve().parents[1] / "data/phase_2"
+EXPECTED = "alternative_services:r1:maccabi:gold"
+PROFILE = {"firstName": "Alice", "lastName": "Sample", "idNumber": "123456782",
+           "gender": "female", "age": 35, "hmoName": "מכבי",
+           "hmoCardNumber": "123456789", "insuranceTier": "זהב"}
+
+
+class FakeEmbeddings:
+    async def create(self, **kwargs):
+        vector = [0.0] * 1536 if "unknown" in kwargs["input"] else [1.0] + [0.0] * 1535
+        return SimpleNamespace(data=[SimpleNamespace(embedding=vector)])
+
+
+class FakeCompletions:
+    def __init__(self, source_id=EXPECTED, text="70% discount, up to 20 visits yearly.",
+                 quote="70% הנחה, עד 20 טיפולים בשנה", supported=True):
+        self.source_id = source_id
+        self.text = text
+        self.quote = quote
+        self.supported = supported
+        self.called = False
+
+    async def create(self, **kwargs):
+        self.called = True
+        if kwargs["response_format"]["json_schema"]["name"] == "claim_verification":
+            content = json.dumps({"supported": self.supported})
+        else:
+            content = json.dumps({"claims": [{"text": self.text,
+                                              "source_ids": [self.source_id],
+                                              "evidence_quote": self.quote}],
+                                  "fallback": ""})
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=content))],
+            usage=SimpleNamespace(prompt_tokens=100, completion_tokens=30),
+        )
+
+
+class MedicalQATests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.directory = tempfile.TemporaryDirectory()
+        cls.target = Path(cls.directory.name) / "index.sqlite"
+        build_index(SOURCE, cls.target,
+                    lambda texts: [[1.0] + [0.0] * 1535 for _ in texts], "test")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.directory.cleanup()
+
+    def request(self, completions, message="דיקור סיני"):
+        azure = SimpleNamespace(embeddings=FakeEmbeddings(),
+                                chat=SimpleNamespace(completions=completions))
+        service = ChatService(azure, SOURCE, self.target, "test", "gpt-4o")
+        api.app.dependency_overrides[api.get_chat_service] = lambda: service
+        try:
+            result = TestClient(api.app).post("/v1/medical-chat/turn", json={
+                "phase": "qa", "message": message,
+                "profile": PROFILE,
+                "confirmed": True, "history": [],
+            })
+        finally:
+            api.app.dependency_overrides.clear()
+        return result
+
+    def test_answer_has_inline_verified_citation_and_source_excerpt(self):
+        result = self.request(FakeCompletions())
+        self.assertEqual(result.status_code, 200)
+        body = result.json()
+        self.assertIn("[1]", body["reply"])
+        self.assertEqual(body["citations"][0]["source_id"], EXPECTED)
+        self.assertEqual(body["citations"][0]["source_file"],
+                         "alternative_services.html")
+        self.assertEqual(body["citations"][0]["excerpt"],
+                         "70% הנחה, עד 20 טיפולים בשנה")
+        self.assertIn("70% הנחה, עד 20 טיפולים בשנה", body["reply"])
+        self.assertEqual(body["request_id"], result.headers["x-request-id"])
+
+    def test_model_cannot_cite_unretrieved_source(self):
+        result = self.request(FakeCompletions("other:source"))
+        self.assertEqual(result.status_code, 502)
+        self.assertNotIn("other:source", result.text)
+
+    def test_claim_requires_exact_support_and_matching_amounts(self):
+        self.assertEqual(self.request(FakeCompletions(quote="invented quote")).status_code,
+                         502)
+        self.assertEqual(self.request(FakeCompletions(text="90% discount yearly.")).status_code,
+                         502)
+        self.assertEqual(self.request(FakeCompletions(
+            text="70% discount, with no annual limit.", supported=False)).status_code,
+            502)
+
+    def test_confirmed_profile_requires_all_valid_fields(self):
+        incomplete = TestClient(api.app).post("/v1/medical-chat/turn", json={
+            "phase": "qa", "message": "דיקור", "profile": {
+                "hmoName": "מכבי", "insuranceTier": "זהב"},
+            "confirmed": True, "history": [],
+        })
+        self.assertEqual(incomplete.status_code, 409)
+        invalid_age = TestClient(api.app).post("/v1/medical-chat/turn", json={
+            "phase": "qa", "message": "דיקור", "profile": {**PROFILE, "age": 121},
+            "confirmed": True, "history": [],
+        })
+        self.assertEqual(invalid_age.status_code, 409)
+
+    def test_unknown_question_does_not_invent_sources(self):
+        completion = FakeCompletions()
+        result = self.request(completion, message="zzzzzzzz unknown")
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["citations"], [])
+        self.assertFalse(completion.called)
+
+    def test_unconfirmed_profile_cannot_enter_qa(self):
+        result = TestClient(api.app).post("/v1/medical-chat/turn", json={
+            "phase": "qa", "message": "דיקור", "profile": {},
+            "confirmed": False, "history": [],
+        })
+        self.assertEqual(result.status_code, 409)
+
+    def test_source_endpoint_returns_exact_indexed_excerpt(self):
+        azure = SimpleNamespace(embeddings=FakeEmbeddings(),
+                                chat=SimpleNamespace(completions=FakeCompletions()))
+        service = ChatService(azure, SOURCE, self.target, "test", "gpt-4o")
+        api.app.dependency_overrides[api.get_chat_service] = lambda: service
+        try:
+            result = TestClient(api.app).get(f"/v1/medical-chat/sources/{EXPECTED}")
+        finally:
+            api.app.dependency_overrides.clear()
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["excerpt"], "70% הנחה, עד 20 טיפולים בשנה")
+
+
+if __name__ == "__main__":
+    unittest.main()

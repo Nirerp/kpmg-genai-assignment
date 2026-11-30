@@ -19,8 +19,8 @@ class MedicalApiFoundationTests(unittest.TestCase):
         self.assertEqual(health.json(), {"status": "ok"})
 
         response = client.post("/v1/medical-chat/turn", json={
-            "phase": "qa", "message": "What about dental care?", "profile": {},
-            "confirmed": True, "history": [],
+            "phase": "collect", "message": "Hello", "profile": {},
+            "confirmed": False, "history": [],
         })
         self.assertEqual(response.status_code, 501)
         self.assertEqual(len(response.headers["x-request-id"]), 32)
