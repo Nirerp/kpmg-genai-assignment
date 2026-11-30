@@ -16,6 +16,7 @@ wheels/
 credentials.json
 assignment/
 data/
+.run/
 useful_information.md
 AGENTS.md
 
