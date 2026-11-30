@@ -1,0 +1,26 @@
+[project]
+name = "kpmg"
+version = "0.1.0"
+description = "KPMG GenAI assignment microservices"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "azure-ai-documentintelligence>=1.0.2",
+    "fastapi>=0.165.0",
+    "openai>=3.60.0",
+    "python-dotenv>=1.2.4",
+    "python-multipart>=0.0.34",
+    "uvicorn>=0.55.0",
+]
+
+[project.optional-dependencies]
+ui = ["streamlit>=1.67.0"]
+
+[build-system]
+requires = ["uv_build>=0.12.5,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+]
