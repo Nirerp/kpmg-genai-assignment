@@ -14,7 +14,7 @@ MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 LOGO = Path(__file__).resolve().parent / "assets/kpmg-logo.svg"
 
 st.set_page_config(page_title="KPMG | Form 283 extraction", page_icon="📄", layout="centered")
-st.image(str(LOGO), width=145)
+st.image(str(LOGO), width=145, alt="KPMG logo")
 st.title("Form 283 extraction")
 st.caption("KPMG AI Engineer assignment demo")
 st.write("Upload a completed National Insurance form, then review its extracted fields.")
