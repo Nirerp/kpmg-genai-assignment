@@ -1,0 +1,22 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Local credentials and provided assignment materials
+.env*
+*.pem
+*.key
+credentials.json
+assignment/
+data/
+
+# Local editor settings
+.vscode/
+.idea/
