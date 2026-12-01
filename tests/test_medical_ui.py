@@ -131,8 +131,14 @@ if (output.length !== 5 || output[0].length !== 3 ||
             lambda request: httpx.Response(503, json={"detail": "Unavailable"},
                                            headers={"X-Request-ID": "err-42"})),
             base_url="http://test")
-        _, raw, _, status, _ = send_turn("Hello", "", client)
+        chat, raw, _, status, retry_message = send_turn("Hello", "", client)
         self.assertEqual(json.loads(raw)["history"], [])
+        self.assertEqual(json.loads(raw)["transcript"][-1]["role"], "assistant")
+        self.assertEqual(chat[-2]["role"], "user")
+        self.assertIn("Hello", chat[-2]["content"])
+        self.assertEqual(chat[-1]["role"], "assistant")
+        self.assertIn("could not complete", chat[-1]["content"])
+        self.assertEqual(retry_message, "Hello")
         self.assertIn("err-42", status)
 
     def test_render_state_rejects_corrupt_browser_data(self):

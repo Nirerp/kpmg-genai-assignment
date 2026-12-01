@@ -146,5 +146,9 @@ def send_turn(message: str, raw: str, client: httpx.Client | None = None
         elif isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 409:
             detail = "Confirm your details before asking a service question."
         status = f"{detail} Request {request_id}".strip()
-        return (_chat_messages(state["transcript"]), json.dumps(state, ensure_ascii=False),
+        visible_turns = state["transcript"] + [
+            {"role": "user", "content": message.strip()},
+            {"role": "assistant", "content": status},
+        ]
+        return (_chat_messages(visible_turns), json.dumps(state, ensure_ascii=False),
                 _sources(state.get("citations", [])), status, message)
