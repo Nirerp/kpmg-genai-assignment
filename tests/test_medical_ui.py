@@ -128,6 +128,23 @@ class MedicalUiTests(unittest.TestCase):
         self.assertEqual(sorted(len(event["outputs"]) for event in commit_events),
                          [8, 10])
 
+    def test_chat_layout_fills_viewport_and_hides_old_sources_panel(self):
+        from medical_chat_app import build_app
+
+        config = build_app().config
+        visible_chat = next(component for component in config["components"]
+                            if component["type"] == "chatbot"
+                            and component["props"]["visible"])
+        old_sources = next(component for component in config["components"]
+                           if component["props"].get("elem_id") == "sources")
+        composer = next(component for component in config["components"]
+                        if component["props"].get("elem_id") == "chat-message")
+        self.assertTrue(config["fill_height"])
+        self.assertIn("dvh", visible_chat["props"]["height"])
+        self.assertFalse(old_sources["props"]["visible"])
+        self.assertEqual(visible_chat["props"]["label"], "Conversation")
+        self.assertEqual(composer["props"]["label"], "Your message / ההודעה שלך")
+
 
 if __name__ == "__main__":
     unittest.main()
