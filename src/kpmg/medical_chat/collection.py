@@ -26,6 +26,7 @@ PHONE_REQUEST = re.compile(r"טלפון|מספר|מוקד|phone|hotline|call|num
 CONFIRMATIONS = frozenset({
     "כן", "כן הפרטים נכונים", "הפרטים נכונים", "הכל נכון", "נכון",
     "מאשר", "מאשרת", "אני מאשר", "אני מאשרת",
+    "מאשר את הפרטים", "מאשרת את הפרטים", "כן הכל נכון",
     "אני מאשר את הפרטים", "אני מאשרת את הפרטים",
     "כן אני מאשר", "כן אני מאשרת",
     "כן אני מאשר את הפרטים", "כן אני מאשרת את הפרטים",
@@ -33,6 +34,7 @@ CONFIRMATIONS = frozenset({
     "confirmed", "correct", "that's correct", "that is correct",
     "the details are correct", "looks right", "looks correct",
     "yes the details are correct", "yes that's correct",
+    "yes everything is correct", "everything is correct",
 })
 
 
@@ -234,9 +236,13 @@ async def collect_turn(azure, message: str, profile: dict, history: list[dict],
     awaiting = bool(not confirmed and not new_issues and
                     (awaiting_confirmation or changed_after_review or needs_fresh_summary or
                      data["ask_confirmation"]))
+    contact_question = data["public_contact_question"].strip()
+    if (not PHONE_REQUEST.search(message) or
+            not PHONE_REQUEST.search(contact_question) or
+            data["contact_hmo"] not in HMOS):
+        contact_question = ""
     if (awaiting_confirmation and awaiting and not changed_after_review and
-            (data["service_question"] or "?" in message or "؟" in message) and
-            not data["public_contact_question"]):
+            not contact_question):
         if any("\u0590" <= char <= "\u05ff" for char in message):
             reply = ("כדי לענות על שאלות לגבי ההטבות שלך, יש לאשר תחילה את "
                      "הפרטים שסיכמתי. אם הם נכונים, אפשר לכתוב 'הפרטים נכונים'; "
@@ -254,11 +260,6 @@ async def collect_turn(azure, message: str, profile: dict, history: list[dict],
         "request_id": request_id_var.get(), "trace_id": trace_id(),
         "missing_fields": new_issues,
     })
-    contact_question = data["public_contact_question"].strip()
-    if (not PHONE_REQUEST.search(message) or
-            not PHONE_REQUEST.search(contact_question) or
-            data["contact_hmo"] not in HMOS):
-        contact_question = ""
     if contact_question and not confirmed:
         language = "Hebrew" if any("\u0590" <= char <= "\u05ff" for char in message) \
             else "English"

@@ -102,6 +102,35 @@ class MedicalCollectionTests(unittest.TestCase):
         self.assertTrue(result.awaiting_confirmation)
         self.assertNotIn("עודכנו", result.reply)
 
+    def test_unpunctuated_benefit_question_does_not_repeat_saved_claim(self):
+        completions = FakeCompletions(profile=PROFILE, user_confirmed=False,
+                                      ask_confirmation=False, service_question=False,
+                                      reply="הפרטים שלך עודכנו בהצלחה.")
+        azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+        result = asyncio.run(collect_turn(azure, "ההטבות בדיקור סיני", PROFILE, [], True))
+        self.assertTrue(result.awaiting_confirmation)
+        self.assertNotIn("עודכנו", result.reply)
+
+    def test_misclassified_contact_question_does_not_skip_confirmation_gate(self):
+        completions = FakeCompletions(profile=PROFILE, user_confirmed=False,
+                                      ask_confirmation=False, service_question=True,
+                                      public_contact_question="טלפון מכבי", contact_hmo="מכבי",
+                                      reply="הפרטים שלך עודכנו בהצלחה.")
+        azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+        result = asyncio.run(collect_turn(azure, "מה ההטבות בדיקור סיני?", PROFILE, [], True))
+        self.assertEqual(result.public_contact_question, "")
+        self.assertNotIn("עודכנו", result.reply)
+
+    def test_common_explicit_confirmation_phrases(self):
+        for message in ("כן, הכל נכון", "מאשר את הפרטים", "Yes, everything is correct"):
+            with self.subTest(message=message):
+                completions = FakeCompletions(profile=PROFILE, user_confirmed=True,
+                                              ask_confirmation=False,
+                                              reply="Your profile is confirmed.")
+                azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+                result = asyncio.run(collect_turn(azure, message, PROFILE, [], True))
+                self.assertTrue(result.confirmed)
+
     def test_correction_to_reviewed_profile_requires_new_confirmation(self):
         completions = FakeCompletions(profile={**PROFILE, "age": 36},
                                       user_confirmed=True)
