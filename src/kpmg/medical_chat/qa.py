@@ -207,10 +207,7 @@ class ChatService:
                         source_id = next(iter(numbered))
                         record = by_id[source_id]
                         service_name = record.service.split("(", 1)[0].strip()
-                        top_benefit = next((hit.record.source_id for hit in hits
-                                            if hit.record.kind == "benefit"), "")
-                        if service_name and (service_name in question or
-                                             source_id == top_benefit):
+                        if service_name and service_name in question:
                             logger.warning("verification_source_fallback", extra={
                                 "event": "verification_source_fallback", "phase": phase,
                                 "request_id": request_id_var.get(), "trace_id": trace_id(),
@@ -227,7 +224,12 @@ class ChatService:
                             }
                             return (f"{prefix}{record.service} ({record.hmo}, "
                                     f"{record.tier}): {record.benefit} [1]"), [citation]
-                    raise GroundingError("Claim verification failed")
+                    logger.warning("verification_unresolved", extra={
+                        "event": "verification_unresolved", "phase": phase,
+                        "request_id": request_id_var.get(), "trace_id": trace_id(),
+                        "source_ids": list(numbered),
+                    })
+                    return _no_evidence(question), []
             citations = []
             for source_id in numbered:
                 record = by_id[source_id]

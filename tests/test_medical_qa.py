@@ -130,12 +130,21 @@ class MedicalQATests(unittest.TestCase):
         self.assertEqual(rejected.json()["citations"][0]["source_file"],
                          "alternative_services.html")
 
-    def test_english_question_uses_source_fallback_if_verifier_rejects(self):
+    def test_verifier_rejection_without_service_match_fails_closed(self):
         rejected = self.request(FakeCompletions(supported=False),
                                 message="What acupuncture benefits do I have?")
         self.assertEqual(rejected.status_code, 200)
-        self.assertIn("70% הנחה, עד 20 טיפולים בשנה", rejected.json()["reply"])
-        self.assertEqual(rejected.json()["citations"][0]["source_id"], EXPECTED)
+        self.assertEqual(rejected.json()["citations"], [])
+        self.assertIn("could not find support", rejected.json()["reply"])
+
+    def test_unrelated_questions_do_not_receive_acupuncture_fallback(self):
+        for question in ("What dental benefits do I have?",
+                         "What benefits do I have for a wheelchair?"):
+            with self.subTest(question=question):
+                rejected = self.request(FakeCompletions(supported=False), message=question)
+                self.assertEqual(rejected.status_code, 200)
+                self.assertEqual(rejected.json()["citations"], [])
+                self.assertNotIn("דיקור סיני", rejected.json()["reply"])
 
     def test_confirmed_profile_requires_all_valid_fields(self):
         incomplete = TestClient(api.app).post("/v1/medical-chat/turn", json={
