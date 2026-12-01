@@ -25,10 +25,12 @@ global.sessionStorage = {getItem: key => store.get(key) || null,
 const raw = JSON.stringify({phase:'collect',profile:{},confirmed:false,
                             history:[],transcript:[{role:'assistant',content:'Welcome'}]});
 const output = stage('מה <b>ההטבות?</b>', raw,
-                     [{role:'assistant',content:'Welcome'}]);
+                     [{role:'assistant',content:[{text:'Welcome',type:'text'}]}]);
 if (output.length !== 5 || output[0].length !== 3 ||
-    !output[0][1].content.includes('&lt;b&gt;') ||
-    !output[0][2].content.includes('chat-loading') ||
+    !Array.isArray(output[0][1].content) ||
+    !output[0][1].content[0].text.includes('&lt;b&gt;') ||
+    !Array.isArray(output[0][2].content) ||
+    !output[0][2].content[0].text.includes('chat-loading') ||
     output[2] !== '' || output[3] !== 'מה <b>ההטבות?</b>' ||
     output[4].interactive !== false ||
     JSON.parse(output[1]).history.length !== 0 ||

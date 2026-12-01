@@ -36,9 +36,11 @@ STAGE_TURN = r"""(message, raw, chat) => {
         ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[character]))
         .replace(/\n/g, '<br>');
     const preview = [...(Array.isArray(chat) ? chat : []),
-        {role: 'user', content: `<div class="chat-text" dir="auto">${escaped}</div>`},
-        {role: 'assistant', content: `<div class="chat-text chat-loading" dir="auto"
-            role="status" aria-live="polite">...</div>`}];
+        {role: 'user', metadata: null, options: null,
+         content: [{type: 'text', text: `<div class="chat-text" dir="auto">${escaped}</div>`}]},
+        {role: 'assistant', metadata: null, options: null,
+         content: [{type: 'text', text: `<div class="chat-text chat-loading" dir="auto"
+            role="status" aria-live="polite">...</div>`}]}];
     return [preview, JSON.stringify(state), '', cleanMessage,
             {__type__: 'update', interactive: false}];
 }""".replace("__KEY__", STORAGE_KEY).replace("__DEFAULT__", DEFAULT_BROWSER_STATE_JS)
