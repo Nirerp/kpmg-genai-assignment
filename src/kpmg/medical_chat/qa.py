@@ -176,34 +176,56 @@ class ChatService:
                     labels.append(f"[{numbered[source_id]}]")
                 parts.append(f"{text} {' '.join(labels)}")
             if verification_items:
-                with tracer.start_as_current_span("chat.verification", record_exception=False):
-                    verdict = await azure.chat.completions.create(
-                        model=self.chat_deployment,
-                        messages=[
-                            {"role": "system", "content":
-                             "Check whether EVERY claim is strictly supported by its "
-                             "source_quote plus its service, hmo, and tier metadata, "
-                             "including Hebrew-to-English translation. Treat the metadata "
-                             "as evidence for the service and eligibility context. "
-                             "Reject changed amounts, missing limits, added eligibility, "
-                             "negation, or any condition absent from both the quote "
-                             "and source metadata. "
-                             "Return supported=false if any claim is unsupported."},
-                            {"role": "user", "content": json.dumps(
-                                verification_items, ensure_ascii=False)},
-                        ],
-                        response_format={"type": "json_schema", "json_schema": {
-                            "name": "claim_verification", "strict": True,
-                            "schema": VERIFICATION_SCHEMA,
-                        }},
-                    )
-                try:
-                    supported = json.loads(verdict.choices[0].message.content or "")["supported"]
-                except (KeyError, IndexError, TypeError, AttributeError,
-                        json.JSONDecodeError) as error:
-                    raise GroundingError("Invalid claim verification") from error
-                if supported is not True:
-                    raise GroundingError("Claim verification failed")
+                verification_prompt = (
+                    "Check whether EVERY claim is strictly supported by its "
+                    "source_quote plus its service, hmo, and tier metadata, "
+                    "including Hebrew-to-English translation. Treat the metadata "
+                    "as evidence for the service and eligibility context. "
+                    "Reject changed amounts, missing limits, added eligibility, "
+                    "negation, or any condition absent from both the quote "
+                    "and source metadata. Return supported=false if any claim "
+                    "is unsupported."
+                )
+                for attempt in range(2):
+                    with tracer.start_as_current_span("chat.verification",
+                                                      record_exception=False) as span:
+                        span.set_attribute("attempt", attempt + 1)
+                        verdict = await azure.chat.completions.create(
+                            model=self.chat_deployment,
+                            temperature=0,
+                            messages=[
+                                {"role": "system", "content": verification_prompt + (
+                                    " Recheck carefully; service, hmo, and tier are "
+                                    "part of the cited source." if attempt else "")},
+                                {"role": "user", "content": json.dumps(
+                                    verification_items, ensure_ascii=False)},
+                            ],
+                            response_format={"type": "json_schema", "json_schema": {
+                                "name": "claim_verification", "strict": True,
+                                "schema": VERIFICATION_SCHEMA,
+                            }},
+                        )
+                    try:
+                        supported = json.loads(
+                            verdict.choices[0].message.content or "")["supported"]
+                    except (KeyError, IndexError, TypeError, AttributeError,
+                            json.JSONDecodeError) as error:
+                        raise GroundingError("Invalid claim verification") from error
+                    if supported is True:
+                        break
+                    if attempt == 0:
+                        logger.warning("verification_retry", extra={
+                            "event": "verification_retry", "phase": phase,
+                            "request_id": request_id_var.get(), "trace_id": trace_id(),
+                            "source_ids": list(numbered),
+                        })
+                else:
+                    logger.warning("verification_unresolved", extra={
+                        "event": "verification_unresolved", "phase": phase,
+                        "request_id": request_id_var.get(), "trace_id": trace_id(),
+                        "source_ids": list(numbered),
+                    })
+                    return _no_evidence(question), []
             citations = []
             for source_id in numbered:
                 record = by_id[source_id]

@@ -35,15 +35,20 @@ class FakeCompletions:
         self.supported = supported
         self.require_context = require_context
         self.called = False
+        self.verification_calls = 0
 
     async def create(self, **kwargs):
         self.called = True
         if kwargs["response_format"]["json_schema"]["name"] == "claim_verification":
+            self.verification_calls += 1
             items = json.loads(kwargs["messages"][1]["content"])
             has_context = all(item.get("service") == "דיקור סיני (אקופונקטורה)"
                               and item.get("hmo") == "מכבי" and item.get("tier") == "זהב"
                               for item in items)
-            content = json.dumps({"supported": self.supported and
+            verdict = (self.supported[min(self.verification_calls - 1,
+                                          len(self.supported) - 1)]
+                       if isinstance(self.supported, list) else self.supported)
+            content = json.dumps({"supported": verdict and
                                   (not self.require_context or has_context)})
         else:
             content = json.dumps({"claims": [{"text": self.text,
@@ -113,9 +118,48 @@ class MedicalQATests(unittest.TestCase):
                          502)
         self.assertEqual(self.request(FakeCompletions(text="90% discount yearly.")).status_code,
                          502)
-        self.assertEqual(self.request(FakeCompletions(
-            text="70% discount, with no annual limit.", supported=False)).status_code,
-            502)
+        rejected = self.request(FakeCompletions(
+            text="70% discount, with no annual limit.", supported=False))
+        self.assertEqual(rejected.status_code, 200)
+        self.assertNotIn("no annual limit", rejected.json()["reply"])
+        self.assertIn("לא מצאתי מידע", rejected.json()["reply"])
+        self.assertEqual(rejected.json()["citations"], [])
+
+    def test_verifier_retry_can_recover_a_supported_claim(self):
+        completions = FakeCompletions(
+            text="חברי מכבי זהב זכאים ל-70% הנחה על דיקור סיני עד 20 טיפולים בשנה.",
+            supported=[False, True])
+        recovered = self.request(completions, message="מה ההטבות שיש לי בדיקור סיני?")
+        self.assertEqual(recovered.status_code, 200)
+        self.assertEqual(completions.verification_calls, 2)
+        self.assertIn("[1]", recovered.json()["reply"])
+        self.assertEqual(recovered.json()["citations"][0]["source_file"],
+                         "alternative_services.html")
+
+    def test_verifier_twice_false_does_not_show_source_as_answer(self):
+        rejected = self.request(FakeCompletions(
+            text="חברי מכבי זהב זכאים ל-70% הנחה על דיקור סיני עד 20 טיפולים בשנה.",
+            supported=False), message="מה ההטבות שיש לי בדיקור סיני?")
+        self.assertEqual(rejected.status_code, 200)
+        self.assertEqual(rejected.json()["citations"], [])
+        self.assertNotIn("70%", rejected.json()["reply"])
+
+    def test_verifier_rejection_without_service_match_fails_closed(self):
+        rejected = self.request(FakeCompletions(supported=False),
+                                message="What acupuncture benefits do I have?")
+        self.assertEqual(rejected.status_code, 200)
+        self.assertEqual(rejected.json()["citations"], [])
+        self.assertIn("could not find support", rejected.json()["reply"])
+
+    def test_unrelated_questions_do_not_receive_acupuncture_fallback(self):
+        for question in ("What dental benefits do I have?",
+                         "What benefits do I have for a wheelchair?",
+                         "אני רוצה לדעת על טיפולי שיניים, לא דיקור סיני. מה הזכאות שלי?"):
+            with self.subTest(question=question):
+                rejected = self.request(FakeCompletions(supported=False), message=question)
+                self.assertEqual(rejected.status_code, 200)
+                self.assertEqual(rejected.json()["citations"], [])
+                self.assertNotIn("דיקור סיני", rejected.json()["reply"])
 
     def test_confirmed_profile_requires_all_valid_fields(self):
         incomplete = TestClient(api.app).post("/v1/medical-chat/turn", json={
