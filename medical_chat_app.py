@@ -199,11 +199,13 @@ def build_app() -> gr.Blocks:
                         "</div></div>")
                 clear = gr.Button("New chat", variant="secondary", elem_id="chat-clear")
             status = gr.Markdown("Collecting details", elem_id="chat-status")
-            chat = gr.Chatbot(height="max(280px, calc(100dvh - 365px))", show_label=False,
+            chat = gr.Chatbot(height="max(280px, calc(100dvh - 365px))",
+                              label="Conversation", show_label=False,
                               layout="panel", buttons=[], elem_id="chat-thread",
                               placeholder="Tell me about your health fund to get started.")
             with gr.Row(elem_id="chat-composer"):
-                message = gr.Textbox(show_label=False, container=False, lines=2,
+                message = gr.Textbox(label="Your message / ההודעה שלך",
+                                     show_label=False, container=False, lines=2,
                                      max_lines=5, autofocus=True,
                                      placeholder="Message / הודעה…",
                                      elem_id="chat-message", scale=7)

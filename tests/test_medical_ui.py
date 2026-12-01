@@ -137,9 +137,13 @@ class MedicalUiTests(unittest.TestCase):
                             and component["props"]["visible"])
         old_sources = next(component for component in config["components"]
                            if component["props"].get("elem_id") == "sources")
+        composer = next(component for component in config["components"]
+                        if component["props"].get("elem_id") == "chat-message")
         self.assertTrue(config["fill_height"])
         self.assertIn("dvh", visible_chat["props"]["height"])
         self.assertFalse(old_sources["props"]["visible"])
+        self.assertEqual(visible_chat["props"]["label"], "Conversation")
+        self.assertEqual(composer["props"]["label"], "Your message / ההודעה שלך")
 
 
 if __name__ == "__main__":
