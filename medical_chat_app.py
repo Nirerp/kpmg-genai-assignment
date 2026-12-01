@@ -144,6 +144,7 @@ body, .gradio-container {
     font-size: 0.86rem;
     line-height: 1.5;
     overflow-wrap: anywhere;
+    text-align: start;
 }
 #chat-thread .chat-text {
     text-align: start;
