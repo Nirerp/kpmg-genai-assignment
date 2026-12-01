@@ -143,9 +143,18 @@ class MedicalUiTests(unittest.TestCase):
         chatbot = next(component for component in demo.config["components"]
                        if component.get("type") == "chatbot")
         self.assertEqual(chatbot["props"]["buttons"], [])
-        send_events = [event for event in demo.fns.values() if event.fn is send_turn]
+        send_events = [(event_id, event) for event_id, event in demo.fns.items()
+                       if event.fn is send_turn]
         self.assertEqual(len(send_events), 1)
-        self.assertIsNone(send_events[0].concurrency_limit)
+        self.assertIsNone(send_events[0][1].concurrency_limit)
+        composer = next(component for component in demo.config["components"]
+                        if component["props"].get("elem_id") == "chat-message")
+        send = next(component for component in demo.config["components"]
+                    if component["props"].get("elem_id") == "chat-send")
+        send_dependency = next(event for event in demo.config["dependencies"]
+                               if event["id"] == send_events[0][0])
+        self.assertEqual(set(send_dependency["targets"]),
+                         {(send["id"], "click"), (composer["id"], "submit")})
         load_events = [event for event in demo.config["dependencies"]
                        if any(target[1] == "load" for target in event["targets"])]
         self.assertEqual(len(load_events), 1)
