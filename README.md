@@ -1,202 +1,166 @@
-# KPMG GenAI assignment
+# Form 283 extraction and medical-services chat
 
-This repository contains two small services: Form 283 field extraction and a medical-services chatbot. Both accept Hebrew or English input and use the supplied Azure deployments through the official Python SDKs.
+This repository contains two parts of a GenAI home assignment:
 
-## Part 1: Form 283 extraction
+- **Part 1** turns a filled Israeli National Insurance Form 283 into the requested JSON.
+- **Part 2** answers questions about benefits from the supplied Israeli health-fund documents, with citations.
 
-Upload a completed Israeli National Insurance Form 283 and get the requested JSON fields. The form can be filled in Hebrew or English.
+They run as separate local FastAPI services with Streamlit and Gradio frontends. Azure Document Intelligence handles OCR; the official Python `openai` package calls the supplied Azure OpenAI deployments. There is no custom Document Intelligence model, LangChain, LlamaIndex, or other LLM orchestration framework.
 
-The app has two processes: a FastAPI service that reads the form, and a Streamlit page that uploads it and shows the result. Azure Document Intelligence reads the text and layout with `prebuilt-layout`; Azure OpenAI maps that output to the requested fields. The service uses the official Python SDKs directly, without an LLM framework or a custom-trained Document Intelligence model.
+## Before you start
 
-## Run it locally
+You need access to the Azure resources supplied with the assignment, [uv](https://docs.astral.sh/uv/getting-started/installation/), and the project files in this repository. The project requires Python 3.13 or newer; uv can download a compatible Python version during setup. The `make` shortcuts below use GNU Make and Linux process information. On another OS, use the manual commands near the end of this README.
 
-You need Python 3.13+, [`uv`](https://docs.astral.sh/uv/), GNU Make, and access to the Azure resources supplied for the assignment. The Makefile launcher currently uses Linux process information; the manual commands below work without it.
-
-1. Create `.env` in the repository root. Use your own endpoint, keys, deployment name, and API version:
-
-   ```dotenv
-   DOCUMENTINTELLIGENCE_ENDPOINT=...
-   DOCUMENTINTELLIGENCE_API_KEY=...
-   AZURE_OPENAI_ENDPOINT=...
-   AZURE_OPENAI_API_KEY=...
-   AZURE_OPENAI_DEPLOYMENT=...
-   AZURE_OPENAI_API_VERSION=...
-   ```
-
-   `.env` is ignored by Git. Keep the keys local.
-
-2. Install dependencies and start both services:
-
-   ```bash
-   make setup
-   make start
-   ```
-
-   Open the Streamlit URL printed by `make start` (normally `http://127.0.0.1:8501`). Upload a PDF or JPG, then select **Extract fields** to review or download the JSON.
-
-3. When you are done, stop only the services started by `make start`:
-
-   ```bash
-   make stop
-   ```
-
-`make status` shows the managed URLs; `make restart` stops and starts both services; `make test` runs the test suite. Logs and process IDs stay in the ignored `.run/` directory. If you already started the API or Streamlit manually on the default ports, stop those terminals first. The launcher will not stop processes it did not start.
-
-If you need different ports, use `make start API_PORT=8009 UI_PORT=8509` and pass the same values to `make restart`. `make stop` reads the ports from its saved state.
-
-### Run without Make
-
-Start the API in one terminal and Streamlit in another:
+On Linux or macOS, uv can be installed with its official installer:
 
 ```bash
-uv run uvicorn kpmg.form_extraction.api:app --host 127.0.0.1 --port 8000
+curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
+
+Create a `.env` file in the repository root using the Azure endpoints, keys, API version, and **deployment names** provided for the assignment:
+
+```dotenv
+DOCUMENTINTELLIGENCE_ENDPOINT=...
+DOCUMENTINTELLIGENCE_API_KEY=...
+AZURE_OPENAI_ENDPOINT=...
+AZURE_OPENAI_API_KEY=...
+AZURE_OPENAI_API_VERSION=...
+AZURE_OPENAI_DEPLOYMENT=...            # GPT-4o deployment for Part 1
+AZURE_OPENAI_CHAT_DEPLOYMENT=...       # GPT-4o deployment for Part 2 answers
+AZURE_OPENAI_EMBEDDING_DEPLOYMENT=...  # ADA 002 deployment for Part 2 search
+```
+
+The Part 2 intake code currently expects the GPT-4o Mini deployment to be named `gpt-4o-mini`. Keep `.env` local; it is ignored by Git. Install the application and both UI dependencies with:
 
 ```bash
-uv run --extra ui streamlit run streamlit_app.py
+make setup
 ```
 
-The page calls `http://127.0.0.1:8000` by default. Set `EXTRACTION_API_URL` in the Streamlit process if your API is elsewhere. Both processes must stay running while you use the page.
+## Part 1 — Form 283 field extraction
 
-The interface uses only Streamlit and a local [KPMG logo asset](https://commons.wikimedia.org/wiki/File:KPMG_blue_logo.svg).
+Upload a PDF or JPG of a filled Form 283. The Streamlit page shows the [requested English-keyed JSON](src/kpmg/form_extraction/output_template.json) and lets you download it. Values the system cannot find or read are `""`.
 
-## How extraction works
+<!-- Screenshot placeholder: capture the Streamlit upload screen with a form selected and its JSON result visible. Save it as assets/phase-1-extraction.png, then uncomment the next line.
+![Part 1: Form 283 upload and extracted JSON](assets/phase-1-extraction.png)
+-->
 
-1. The API checks the upload type and size. It accepts PDF and JPG files up to 20 MiB.
-2. Document Intelligence reads the text, page positions, and checkbox marks. The API then checks the OCR text for labels that identify Form 283.
-3. Azure OpenAI receives the OCR text and layout, plus Hebrew field-label aliases. It returns the assignment's English-keyed JSON using a strict JSON schema.
-4. The service fills missing or unreadable fields with `""`, checks the JSON shape, and returns the fields directly. The response has no extra wrapper.
+### Run it
 
-The LLM sees OCR output, not the original image. A wrong OCR digit can therefore still appear in a well-formed JSON result.
+```bash
+make start
+```
+
+Open **http://127.0.0.1:8501**. The extraction API runs at **http://127.0.0.1:8000**; its interactive docs are at `/docs`. Use `make status` to see the managed URLs and `make stop` when finished. `make restart` restarts this pair of processes. To use other ports, for example, run `make start API_PORT=8009 UI_PORT=8509`.
 
 You can also call the API directly with the included development form:
 
 ```bash
-mkdir -p data/phase_1/output
-umask 077
-curl -sS -F "file=@data/phase_1/training/283_ex1.pdf" \
-  http://127.0.0.1:8000/v1/extractions > data/phase_1/output/extracted.json
+mkdir -p .run
+curl -fsS -F "file=@data/phase_1/training/283_ex1.pdf" \
+  http://127.0.0.1:8000/v1/extractions > .run/form-result.json
 ```
 
-`GET /health` checks that the API process is running; it does not contact Azure. FastAPI's interactive API page is at `http://127.0.0.1:8000/docs`.
+### What happens to the document
 
-## Validation: what is checked today
+1. The API accepts PDF/JPG uploads up to 20 MiB and checks the file signature.
+2. Document Intelligence's `prebuilt-layout` model reads text, positions, and checkbox marks. The API checks OCR labels to identify Form 283 before field extraction.
+3. GPT-4o receives the OCR evidence and Hebrew-to-English field hints. A strict JSON schema constrains the response to the assignment's nested, English-keyed format.
+4. The service fills missing leaves with `""`, removes unexpected fields, validates the output shape, and returns the JSON directly.
 
-For every extraction, the service checks that the returned JSON has the required keys and that every leaf value is a string. Extra keys are removed, and missing values become empty strings. If the final shape is wrong, the API does not return it as a successful extraction.
+The API returns an explicit error for an unrelated document (HTTP 422), an invalid upload (400), an oversized or overly complex document (413), missing Azure configuration (503), or a failed Azure extraction (502). Streamlit shows the error instead of presenting it as a successful result.
 
-The `validate_output` helper can also flag an ID that is not nine digits or fails its checksum, and a mobile number that does not look like a ten-digit Israeli mobile number. These are **warnings**, not automatic corrections. The live API currently uses only the JSON-shape result; it does not send those warnings to Streamlit.
+### How validation is measured
 
-To measure accuracy, a result needs a reference checked against the PDF. The local English-form evaluation script compares every field with reference JSON and lists mismatches. A field count such as “29 of 35 filled” is not an accuracy score: some fields should correctly be blank. Evidence-based field checks and a review report in the UI are still to be built.
+`validate_output` checks that all 35 leaf fields have the required shape and string values. It also reports filled and empty counts and warns about an invalid Israeli ID checksum or mobile-number format. These warnings do **not** change OCR digits. The live API enforces the schema; it does not currently show the warning report in Streamlit.
 
-### Run the English-form evaluation
-
-The blank form is at `data/phase_1/test/283_raw.pdf`. With the API running, run:
+For accuracy, the evaluation script compares each field against a reference JSON checked against the source PDF. With the Part 1 API running:
 
 ```bash
-uv run python -m scripts.generate_english_forms
 uv run python -m scripts.evaluate_english_forms
 ```
 
-The generated forms are fictional, typed English entries on the Hebrew-labeled template. The script calls the live Azure-backed API and writes PDFs, reference JSON, and results to `data/phase_1/synthetic/`. The committed extracted JSON files are snapshots of earlier runs; later runs may differ. This tests a controlled case, not handwriting or a different form layout.
+The two included English-filled examples are fictional, typed values on the Hebrew-labeled blank form. In the latest local check, both matched their references on 35/35 fields. The supplied Hebrew development form also matched its reviewed draft reference on 35/35 fields, with an ID checksum warning. These are checks on these examples, not a general accuracy claim for handwriting or other layouts.
 
-## Error handling
+## Part 2 — Medical-services assistant
 
-- **Cannot connect:** Streamlit is running, but the API is not reachable. Start the API in a second terminal and check `EXTRACTION_API_URL` if you changed its address.
-- **Invalid file (HTTP 400):** The upload is empty, has an unsupported extension, or does not begin with the expected PDF/JPG file signature.
-- **Wrong form (HTTP 422):** OCR did not find the Form 283 labels. An unrelated PDF gets this error before Azure OpenAI runs. A badly scanned Form 283 may also need manual review.
-- **Document limit (HTTP 413):** The upload exceeds 20 MiB, or OCR produced more text than one extraction request supports. Streamlit shows different messages for these cases.
-- **Azure or extraction failure (HTTP 502):** The API could not finish extraction. The UI hides internal error details; check the Azure settings and service availability.
-- **Missing Azure settings (HTTP 503):** Check the API process's `.env` values. The health endpoint can still respond even when these settings are missing.
+The Gradio chat collects a user's name, ID, gender, age, health fund, card number, and membership tier conversationally. Users can send everything in one message or answer over several turns. GPT-4o Mini extracts details and chooses follow-up questions; deterministic checks enforce ID, age, card-number, HMO, and tier validity. The user reviews a summary and explicitly confirms it before benefit Q&A begins. The UI is a chat, not a form or fixed questionnaire.
 
-## Part 2: Medical-services chat
+<!-- Screenshot placeholder: capture a confirmed Gradio conversation showing a Hebrew or English answer, inline [1] citations, and the numbered sources below it. Save it as assets/phase-2-cited-answer.png, then uncomment the next line.
+![Part 2: cited medical-services answer](assets/phase-2-cited-answer.png)
+-->
 
-The chatbot answers questions about services from the six HTML files in `data/phase_2/`. It greets the user when a new chat opens. The user can provide their name, Israeli ID, gender, age, health fund, card number, and membership tier in one message or over several turns. GPT-4o Mini extracts the details, asks about anything missing or invalid, and shows a summary for explicit confirmation; the UI has no fixed questionnaire. After confirmation, the Q&A phase uses GPT-4o and cites the source records used for each answer. Claim verification checks the cited benefit text together with its service, HMO, and tier, so those source labels can be stated without being mistaken for unsupported facts. If the first verification rejects a claim, the chatbot retries once with the same evidence; if both checks reject it, it reports insufficient support without citing the rejected claim. Public health-fund phone numbers can also be answered with a citation during collection, because they do not depend on membership tier.
+### Run it
 
-Add these deployment names to the same local `.env` file. The defaults shown here work when the Azure deployments have these names:
-
-```dotenv
-AZURE_OPENAI_CHAT_DEPLOYMENT=gpt-4o
-AZURE_OPENAI_EMBEDDING_DEPLOYMENT=text-embedding-ada-002
-```
-
-The collection deployment is currently named `gpt-4o-mini`. The Azure endpoint, key, and API version from Part 1 are also required. Do not commit `.env`.
-
-Build the search index once, then start the separate chat stack:
+First build the local index from the six supplied HTML files, then start the chat API and Gradio page:
 
 ```bash
-make setup
 make chat-index
 make chat-start
 ```
 
-Open the Gradio URL printed by `make chat-start` (normally `http://127.0.0.1:7860`). Press **Enter** to send a message or **Shift+Enter** to add a line; the Send button works too. Your message appears immediately with a temporary `...` assistant bubble while the API works. The chat API normally listens on port 8001. `make chat-status` shows both URLs; `make chat-stop` stops only the chat processes; `make chat-restart` restarts them. To choose other ports, pass `CHAT_API_PORT=8011 CHAT_UI_PORT=7861` to `make chat-start`. Part 1's `make start` and `make stop` remain separate.
+Open **http://127.0.0.1:7860**. The chat API runs at **http://127.0.0.1:8001**. Press Enter or click **Send** to submit; Shift+Enter adds a line. `make chat-status`, `make chat-stop`, `make chat-restart`, and `make chat-logs` manage this stack. Rebuild the index after changing the HTML files or the ADA 002 deployment. The index and JSON logs stay under ignored `.run/`.
 
-The index is a local, ignored SQLite file at `.run/chat-index.sqlite`. It holds FTS5 keyword entries, source metadata, and ADA 002 vectors for individual benefit records. Re-run `make chat-index` after editing the HTML files or changing the embedding deployment; the API rejects a stale index. `GET http://127.0.0.1:8001/ready` checks the index, while `/health` checks only the process. The indexed source text stays on disk; the application does not need Qdrant or an orchestration framework.
+### How answers are sourced
 
-For a question, retrieval filters records by health fund and tier, combines phrase/keyword/BM25 results with vector similarity, and ranks them with reciprocal rank fusion. GPT-4o returns claims with source IDs and exact evidence quotes using a strict JSON schema. The service checks those IDs and quotes against retrieved records and asks the model to verify that the claims are supported. Each answer shows `[1]`-style references followed by its own numbered source list with filenames, rows, and excerpts. The chat displays Hebrew and English messages in their natural reading direction. If evidence is insufficient, the chatbot says so. These checks reduce unsupported answers but cannot prove every medical or insurance claim correct; compare important answers with the original HTML source.
+The index stores individual benefit records in SQLite with FTS5/BM25 text search and ADA 002 vectors. Retrieval filters by the user's health fund and tier, then combines keyword and vector rankings. GPT-4o receives only the retrieved records and returns claims with source IDs and exact evidence quotes. The service checks IDs, quotes, amounts, and a second model verdict before showing an answer. Citations point to the supplied filename, row, and excerpt; an unsupported answer receives no invented citation.
 
-The API has no user session store. Gradio keeps the profile, conversation, and per-answer citations in the current tab's `sessionStorage` and sends the needed state with each turn. **New chat** removes that browser data. Intake history is kept in the browser transcript but not forwarded as Q&A context after confirmation. Separate browser tabs can talk to the API concurrently.
+The FastAPI service does not keep user sessions. The current browser tab keeps the profile and transcript in `sessionStorage` and sends the necessary state with each request. **New chat** clears that tab's session. Separate tabs can use the API concurrently. The UI keeps a failed question and an error visible if a request fails, with a request ID to locate the corresponding JSON log and trace. Logs omit names, IDs, card numbers, questions, and full answers.
 
-### Validation and errors
+Invalid requests return HTTP 422; Q&A before profile confirmation returns 409. Azure or grounding failures return 502, and an unavailable or stale index returns 503. API events and OpenTelemetry spans are written as structured JSON under `.run/`.
 
-The profile gate requires a nine-digit Israeli ID with a valid checksum, age 0–120, a nine-digit HMO card number, and one of the three supported health funds and tiers. Invalid or incomplete details stay in the collection phase for correction. After the summary, the user must explicitly confirm; asking a benefits question does not count as confirmation. The assistant explains this before starting Q&A. Collection replies with stray foreign words or unsupported claims that details were saved are rewritten in the user's language before display. A direct Q&A call without a confirmed valid profile gets HTTP 409. Invalid request bodies get HTTP 422. Azure or grounding failures get HTTP 502; a missing or stale index gets HTTP 503. The UI shows an actionable message and the request ID when a turn fails, without discarding the current conversation.
+The system answers in Hebrew and English. It uses only the six supplied HTML files as its knowledge base, so it cannot establish benefits beyond those files. A cited answer is still worth checking against its source when eligibility matters.
 
-`make chat-logs` tails `.run/chat-api.log` and `.run/chat-ui.log`. Chat API events are JSON lines with a timestamp, level, event, request ID, trace ID, phase, status, duration, and retrieval/model counts where relevant. OpenTelemetry spans are written as JSON records with trace and parent span IDs. Logs omit names, ID/card numbers, question text, and full answers. The request ID in a UI error can be used to find its API log and trace. The log files and index remain local under ignored `.run/`.
+To inspect retrieval quality on seven reviewed questions (without measuring final answer accuracy), run:
 
-To compare retrieval methods on seven reviewed Hebrew/English examples, run `uv run python -m scripts.evaluate_chat_retrieval` after building the index. This reports hit@3 for exact, BM25, vector, and hybrid retrieval; it does not measure final answer accuracy.
+```bash
+uv run python -m scripts.evaluate_chat_retrieval
+```
 
-## Project layout
+## Tests and manual startup
+
+Run the unit and integration tests, then check that the package builds:
+
+```bash
+make test
+uv build
+```
+
+CI runs these checks on pull requests without Azure credentials. Live OCR, extraction, and chat calls require the local `.env`.
+
+For this submission, local smoke checks also covered a filled Hebrew form, two controlled English-filled forms, rejection of an unrelated PDF, one-message profile collection and confirmation, and cited answers for all three health funds. Those checks supplement the tests; they do not establish accuracy on unseen documents or conversations.
+
+To run without the Linux-oriented Make launchers, start each command in its own terminal after `uv sync --locked --extra ui`:
+
+```bash
+uv run uvicorn kpmg.form_extraction.api:app --host 127.0.0.1 --port 8000
+uv run --extra ui streamlit run streamlit_app.py
+```
+
+For Part 2, build the index with `uv run python -m scripts.build_chat_index`, then run:
+
+```bash
+uv run uvicorn kpmg.medical_chat.api:app --host 127.0.0.1 --port 8001
+uv run --extra ui python medical_chat_app.py
+```
+
+## Repository map
 
 ```text
 .
-├── .streamlit/
-│   └── config.toml                 Streamlit theme
-├── assets/
-│   └── kpmg-logo.svg              Local logo
-├── scripts/
-│   ├── dev_server.py               Start and stop local services
-│   ├── chat_server.py              Start and stop the chat stack
-│   ├── build_chat_index.py         Create SQLite search index
-│   ├── evaluate_chat_retrieval.py  Compare retrieval methods
-│   ├── generate_english_forms.py  Make synthetic English-filled PDFs
-│   └── evaluate_english_forms.py  Compare their results with references
+├── assets/                      Logo and suggested screenshot location
+├── data/phase_1/               Supplied and synthetic form examples
+├── data/phase_2/               Six supplied medical-services HTML files
+├── scripts/                    Local launchers, indexing, and evaluations
 ├── src/kpmg/
-│   ├── form_extraction/
-│   │   ├── api.py                  FastAPI upload endpoint
-│   │   ├── pipeline.py             OCR → field extraction flow
-│   │   ├── ocr.py                  Document Intelligence adapter
-│   │   ├── fields.py               Azure OpenAI call and validation helpers
-│   │   ├── field_aliases.json      Hebrew-to-English label hints
-│   │   └── output_template.json    Required JSON shape
-│   ├── medical_chat/
-│   │   ├── api.py                  Stateless FastAPI chat endpoint
-│   │   ├── kb.py                   HTML source parser
-│   │   ├── index.py                SQLite keyword/vector index
-│   │   ├── retrieval.py            Scoped hybrid search
-│   │   ├── collection.py           LLM-led profile collection
-│   │   ├── profile.py              Profile validation
-│   │   ├── qa.py                   Grounded, cited answers
-│   │   ├── telemetry.py            JSON logs and traces
-│   │   └── ui.py                   Gradio's HTTP/state adapter
-│   └── ui/
-│       └── api_client.py           Streamlit's HTTP client
-├── tests/                           API, field, UI, and synthetic-form tests
-├── data/                            Phase-specific examples and sources
-│   ├── README.md
-│   ├── phase_1/
-│   │   ├── training/              Filled development form and references
-│   │   ├── test/                  Held-out forms and blank template
-│   │   └── synthetic/             Fictional English-filled examples
-│   └── phase_2/                    Six medical-service HTML source files
-├── prototypes/
-│   └── streamlit_direct.py          Earlier direct-to-Azure prototype
-├── streamlit_app.py                 Streamlit entry point
-├── medical_chat_app.py              Gradio chat entry point
-├── Makefile                         Local setup, run, and test commands
+│   ├── form_extraction/        OCR, field extraction, validation, API
+│   ├── medical_chat/           Collection, retrieval, Q&A, API, telemetry
+│   └── ui/                     Streamlit API client
+├── tests/                      API, extraction, search, chat, and UI tests
+├── streamlit_app.py            Part 1 UI
+├── medical_chat_app.py         Part 2 UI
+├── Makefile                    Local setup and run commands
 ├── pyproject.toml
 └── uv.lock
 ```
 
-The phase 1 files support the extraction service and English-form evaluation. The six phase 2 HTML files feed the medical chatbot index. Selected files under `data/` are committed so reviewers can inspect the examples. Git still ignores any new files there, including `data/phase_1/output/`; add new examples deliberately. The prototype is kept for reference.
-
-Run the tests with `uv run --all-extras python -m unittest discover -s tests -v`.
+The committed sample forms contain identity and medical fields. Review them before changing the repository's visibility. The original assignment brief and local credentials are not tracked in this repository.
