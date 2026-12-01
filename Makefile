@@ -1,4 +1,4 @@
-.PHONY: help setup start stop restart status test chat-index chat-start chat-stop chat-restart chat-status chat-logs
+.PHONY: help setup ocr ocr-start ocr-stop ocr-restart ocr-status ocr-logs test chat-index chat-start chat-stop chat-restart chat-status chat-logs
 
 API_PORT ?= 8000
 UI_PORT ?= 8501
@@ -14,10 +14,12 @@ export KPMG_CHAT_UI_PORT := $(CHAT_UI_PORT)
 
 help:
 	@echo "make setup    Install the app and UI"
-	@echo "make start    Start the API and Streamlit"
-	@echo "make stop     Stop only services started by make start"
-	@echo "make restart  Restart both managed services"
-	@echo "make status   Show managed service URLs"
+	@echo "make ocr        Start Part 1 extraction (alias for ocr-start)"
+	@echo "make ocr-start  Start the Part 1 API and Streamlit page"
+	@echo "make ocr-stop   Stop only managed Part 1 services"
+	@echo "make ocr-restart  Restart the managed Part 1 stack"
+	@echo "make ocr-status   Show Part 1 service URLs"
+	@echo "make ocr-logs     Tail Part 1 logs"
 	@echo "make test     Run the test suite"
 	@echo "make chat-index  Build the Part 2 medical-service search index"
 	@echo "make chat-start  Start the medical-chat API and Gradio page"
@@ -29,17 +31,22 @@ help:
 setup:
 	uv sync --locked --extra ui
 
-start:
+ocr: ocr-start
+
+ocr-start:
 	uv run --extra ui python scripts/dev_server.py start
 
-stop:
+ocr-stop:
 	python3 scripts/dev_server.py stop
 
-restart: stop
+ocr-restart: ocr-stop
 	uv run --extra ui python scripts/dev_server.py start
 
-status:
+ocr-status:
 	python3 scripts/dev_server.py status
+
+ocr-logs:
+	@tail -n 50 $(RUN_DIR)/api.log $(RUN_DIR)/ui.log
 
 test:
 	uv run --all-extras python -m unittest discover -s tests -v

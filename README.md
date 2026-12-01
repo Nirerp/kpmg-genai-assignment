@@ -17,20 +17,13 @@ On Linux or macOS, uv can be installed with its official installer:
 curl -LsSf https://astral.sh/uv/install.sh | sh
 ```
 
-Create a `.env` file in the repository root using the Azure endpoints, keys, API version, and **deployment names** provided for the assignment:
+Copy the [example environment file](.env.example), then fill in the Azure endpoints, keys, API version, and **deployment names** supplied for the assignment:
 
-```dotenv
-DOCUMENTINTELLIGENCE_ENDPOINT=...
-DOCUMENTINTELLIGENCE_API_KEY=...
-AZURE_OPENAI_ENDPOINT=...
-AZURE_OPENAI_API_KEY=...
-AZURE_OPENAI_API_VERSION=...
-AZURE_OPENAI_DEPLOYMENT=...            # GPT-4o deployment for Part 1
-AZURE_OPENAI_CHAT_DEPLOYMENT=...       # GPT-4o deployment for Part 2 answers
-AZURE_OPENAI_EMBEDDING_DEPLOYMENT=...  # ADA 002 deployment for Part 2 search
+```bash
+cp .env.example .env
 ```
 
-The Part 2 intake code currently expects the GPT-4o Mini deployment to be named `gpt-4o-mini`. Keep `.env` local; it is ignored by Git. Install the application and both UI dependencies with:
+The example also includes separate GPT-4o, GPT-4o Mini, and ADA 002 deployment settings for Part 2. Replace their example names if your Azure deployments use different names. Keep `.env` local; it is ignored by Git. Install the application and both UI dependencies with:
 
 ```bash
 make setup
@@ -40,17 +33,15 @@ make setup
 
 Upload a PDF or JPG of a filled Form 283. The Streamlit page shows the [requested English-keyed JSON](src/kpmg/form_extraction/output_template.json) and lets you download it. Values the system cannot find or read are `""`.
 
-<!-- Screenshot placeholder: capture the Streamlit upload screen with a form selected and its JSON result visible. Save it as assets/phase-1-extraction.png, then uncomment the next line.
-![Part 1: Form 283 upload and extracted JSON](assets/phase-1-extraction.png)
--->
+> **Screenshot slot — Part 1:** Add `assets/phase-1-extraction.png`, showing the Streamlit upload and extracted JSON from a fictional form. Replace this note with `![Part 1: Form 283 upload and extracted JSON](assets/phase-1-extraction.png)`.
 
 ### Run it
 
 ```bash
-make start
+make ocr
 ```
 
-Open **http://127.0.0.1:8501**. The extraction API runs at **http://127.0.0.1:8000**; its interactive docs are at `/docs`. Use `make status` to see the managed URLs and `make stop` when finished. `make restart` restarts this pair of processes. To use other ports, for example, run `make start API_PORT=8009 UI_PORT=8509`.
+Open **http://127.0.0.1:8501**. The extraction API runs at **http://127.0.0.1:8000**; its interactive docs are at `/docs`. `make ocr` is a shortcut for `make ocr-start`. Use `make ocr-status` to see the managed URLs, `make ocr-logs` to inspect logs, and `make ocr-stop` when finished. `make ocr-restart` restarts this pair of processes. To use other ports, for example, run `make ocr-start API_PORT=8009 UI_PORT=8509`.
 
 You can also call the API directly with the included development form:
 
@@ -85,9 +76,7 @@ The two included English-filled examples are fictional, typed values on the Hebr
 
 The Gradio chat collects a user's name, ID, gender, age, health fund, card number, and membership tier conversationally. Users can send everything in one message or answer over several turns. GPT-4o Mini extracts details and chooses follow-up questions; deterministic checks enforce ID, age, card-number, HMO, and tier validity. The user reviews a summary and explicitly confirms it before benefit Q&A begins. The UI is a chat, not a form or fixed questionnaire.
 
-<!-- Screenshot placeholder: capture a confirmed Gradio conversation showing a Hebrew or English answer, inline [1] citations, and the numbered sources below it. Save it as assets/phase-2-cited-answer.png, then uncomment the next line.
-![Part 2: cited medical-services answer](assets/phase-2-cited-answer.png)
--->
+> **Screenshot slot — Part 2:** Add `assets/phase-2-cited-answer.png`, showing a Gradio answer in Hebrew with inline `[1]` references and the numbered source list visible. Use a fictional profile. Replace this note with `![Part 2: cited medical-services answer](assets/phase-2-cited-answer.png)`.
 
 ### Run it
 
@@ -156,6 +145,7 @@ uv run --extra ui python medical_chat_app.py
 │   ├── medical_chat/           Collection, retrieval, Q&A, API, telemetry
 │   └── ui/                     Streamlit API client
 ├── tests/                      API, extraction, search, chat, and UI tests
+├── .env.example                Azure configuration template (no secrets)
 ├── streamlit_app.py            Part 1 UI
 ├── medical_chat_app.py         Part 2 UI
 ├── Makefile                    Local setup and run commands

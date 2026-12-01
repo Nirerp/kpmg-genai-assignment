@@ -2,7 +2,7 @@ import asyncio
 import json
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 from fastapi.testclient import TestClient
 
@@ -33,8 +33,10 @@ class FakeCompletions:
         self.polish_called = False
         self.correction_called = False
         self.repair_called = False
+        self.models = []
 
     async def create(self, **kwargs):
+        self.models.append(kwargs["model"])
         schema = kwargs["response_format"]["json_schema"]["name"]
         if schema == "collection_reply_polish":
             self.polish_called = True
@@ -68,6 +70,22 @@ class FakeCompletions:
 
 
 class MedicalCollectionTests(unittest.TestCase):
+    def test_collection_api_uses_configured_mini_deployment(self):
+        completions = FakeCompletions()
+        azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+        service = SimpleNamespace(_client=lambda: azure)
+        api.app.dependency_overrides[api.get_chat_service] = lambda: service
+        try:
+            with patch.dict("os.environ", {"AZURE_OPENAI_COLLECTION_DEPLOYMENT": "mini-custom"}):
+                response = TestClient(api.app).post("/v1/medical-chat/turn", json={
+                    "phase": "collect", "message": "My name is Alice Sample",
+                    "profile": {}, "confirmed": False, "history": [],
+                })
+        finally:
+            api.app.dependency_overrides.clear()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(completions.models[0], "mini-custom")
+
     def test_hebrew_reply_repairs_foreign_word_and_false_storage_claim(self):
         completions = FakeCompletions(
             reply="פרטי הפרופיל שלך אופסנו בהצלחה. אנא bestätigen אם הפרטים נכונים.")
