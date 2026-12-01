@@ -181,7 +181,7 @@ body, .gradio-container {
     margin-top: 16px;
     padding-top: 12px;
     border-top: 1px solid var(--chat-border);
-    color: var(--chat-muted);
+    color: #fff !important;
     font-size: 0.86rem;
     line-height: 1.5;
     overflow-wrap: anywhere;
@@ -208,7 +208,7 @@ body, .gradio-container {
 }
 #chat-thread .answer-sources ol { margin: 8px 0 0; padding-inline-start: 1.4rem; }
 #chat-thread .answer-sources li { margin: 0 0 8px; padding-inline-start: 4px; }
-#chat-thread .answer-sources strong { color: var(--chat-text); }
+#chat-thread .answer-sources * { color: #fff !important; }
 #chat-composer {
     align-items: flex-end;
     gap: 10px;
