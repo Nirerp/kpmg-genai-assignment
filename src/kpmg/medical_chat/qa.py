@@ -54,6 +54,7 @@ class ChatService:
 
     @classmethod
     def from_environment(cls, root: Path) -> "ChatService":
+        load_dotenv(root / ".env")
         return cls(None, root / "data/phase_2",
                    Path(os.getenv("CHAT_INDEX_PATH", root / ".run/chat-index.sqlite")),
                    os.getenv("AZURE_OPENAI_EMBEDDING_DEPLOYMENT", "text-embedding-ada-002"),
