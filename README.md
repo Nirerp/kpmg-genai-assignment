@@ -31,9 +31,7 @@ make setup
 
 ## Part 1 — Form 283 field extraction
 
-Upload a PDF or JPG of a filled Form 283. The Streamlit page shows the [requested English-keyed JSON](src/kpmg/form_extraction/output_template.json) and lets you download it. Values the system cannot find or read are `""`.
-
-> **Screenshot slot — Part 1:** Add `assets/phase-1-extraction.png`, showing the Streamlit upload and extracted JSON from a fictional form. Replace this note with `![Part 1: Form 283 upload and extracted JSON](assets/phase-1-extraction.png)`.
+![Part 1: Form 283 upload and extracted JSON](docs/screenshots/ocr_screenshot.png).
 
 ### Run it
 
@@ -76,7 +74,7 @@ The two included English-filled examples are fictional, typed values on the Hebr
 
 The Gradio chat collects a user's name, ID, gender, age, health fund, card number, and membership tier conversationally. Users can send everything in one message or answer over several turns. GPT-4o Mini extracts details and chooses follow-up questions; deterministic checks enforce ID, age, card-number, HMO, and tier validity. The user reviews a summary and explicitly confirms it before benefit Q&A begins. GPT-4o Mini interprets the confirmation in the user’s own words. Changing a profile field requires a fresh review.
 
-> **Screenshot slot — Part 2:** Add `assets/phase-2-cited-answer.png`, showing a Gradio answer in Hebrew with inline `[1]` references and the numbered source list visible. Use a fictional profile. Replace this note with `![Part 2: cited medical-services answer](assets/phase-2-cited-answer.png)`.
+![Part 2: cited medical-services answer](docs/screenshots/RAG_screenshot.png).
 
 ### Run it
 
