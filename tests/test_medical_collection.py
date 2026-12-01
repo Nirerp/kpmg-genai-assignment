@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 from fastapi.testclient import TestClient
 
 from kpmg.medical_chat import api
-from kpmg.medical_chat.collection import collect_turn
+from kpmg.medical_chat.collection import CollectionError, collect_turn
 
 
 PROFILE = {"firstName": "Alice", "lastName": "Sample", "idNumber": "123456782",
@@ -18,7 +18,8 @@ PROFILE = {"firstName": "Alice", "lastName": "Sample", "idNumber": "123456782",
 class FakeCompletions:
     def __init__(self, profile=PROFILE, ask_confirmation=True, user_confirmed=False,
                  reply="Please confirm these details.", next_field="", repaired_profile=None,
-                 public_contact_question="", contact_hmo="", service_question=False):
+                 public_contact_question="", contact_hmo="", service_question=False,
+                 polished_reply="אנא אשרי אם הפרטים נכונים."):
         self.profile = profile
         self.ask_confirmation = ask_confirmation
         self.user_confirmed = user_confirmed
@@ -28,12 +29,17 @@ class FakeCompletions:
         self.public_contact_question = public_contact_question
         self.contact_hmo = contact_hmo
         self.service_question = service_question
+        self.polished_reply = polished_reply
+        self.polish_called = False
         self.correction_called = False
         self.repair_called = False
 
     async def create(self, **kwargs):
         schema = kwargs["response_format"]["json_schema"]["name"]
-        if schema == "collection_contact_followup":
+        if schema == "collection_reply_polish":
+            self.polish_called = True
+            payload = {"reply": self.polished_reply}
+        elif schema == "collection_contact_followup":
             context = json.loads(kwargs["messages"][1]["content"])
             payload = {"reply": "Please confirm all profile details." if not
                        context["missing_fields"] else "מה השם שלך?"}
@@ -62,6 +68,59 @@ class FakeCompletions:
 
 
 class MedicalCollectionTests(unittest.TestCase):
+    def test_hebrew_reply_repairs_foreign_word_and_false_storage_claim(self):
+        completions = FakeCompletions(
+            reply="פרטי הפרופיל שלך אופסנו בהצלחה. אנא bestätigen אם הפרטים נכונים.")
+        azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+        result = asyncio.run(collect_turn(azure, "שמי דנה לוי", {}, [], False))
+        self.assertTrue(completions.polish_called)
+        self.assertEqual(result.reply, "אנא אשרי אם הפרטים נכונים.")
+
+    def test_normal_hebrew_reply_needs_no_extra_model_call(self):
+        completions = FakeCompletions(reply="אנא אשרי אם הפרטים נכונים.")
+        azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+        result = asyncio.run(collect_turn(azure, "שמי דנה לוי", {}, [], False))
+        self.assertEqual(result.reply, "אנא אשרי אם הפרטים נכונים.")
+        self.assertFalse(completions.polish_called)
+
+    def test_rewrite_must_preserve_visible_profile_values(self):
+        completions = FakeCompletions(
+            profile={**PROFILE, "firstName": "דנה", "lastName": "לוי"},
+            reply="דנה לוי, 123456782. אנא bestätigen שהפרטים נכונים.",
+            polished_reply="אנא אשרי שהפרטים נכונים.")
+        azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+        with self.assertRaises(CollectionError):
+            asyncio.run(collect_turn(azure, "שמי דנה לוי", {}, [], False))
+
+    def test_rewrite_must_preserve_confirmation_request(self):
+        completions = FakeCompletions(
+            reply="אנא bestätigen אם הפרטים נכונים.",
+            polished_reply="הבנתי.")
+        azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+        with self.assertRaises(CollectionError):
+            asyncio.run(collect_turn(azure, "שמי דנה לוי", {}, [], False))
+
+    def test_hebrew_storage_claim_variants_trigger_repair(self):
+        for claim in ("שמרתי את הפרטים שלך", "הפרטים אוחסנו במערכת", "הפרט נשמר"):
+            with self.subTest(claim=claim):
+                completions = FakeCompletions(reply=claim + ". אנא אשרי אם הפרטים נכונים.")
+                azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+                result = asyncio.run(collect_turn(azure, "שמי דנה לוי", {}, [], False))
+                self.assertTrue(completions.polish_called)
+                self.assertNotIn(claim, result.reply)
+
+    def test_truthful_negative_storage_statement_needs_no_repair(self):
+        for message, reply in (
+            ("שמי דנה", "הפרטים לא נשמרו בשרת. אנא אשרי אם הפרטים נכונים."),
+            ("My name is Dina", "Your details were not saved on a server. Please confirm."),
+        ):
+            with self.subTest(reply=reply):
+                completions = FakeCompletions(reply=reply)
+                azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+                result = asyncio.run(collect_turn(azure, message, {}, [], False))
+                self.assertEqual(result.reply, reply)
+                self.assertFalse(completions.polish_called)
+
     def test_complete_profile_still_needs_a_separate_confirmation_turn(self):
         completions = FakeCompletions(user_confirmed=True)
         azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))

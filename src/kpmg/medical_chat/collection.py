@@ -43,6 +43,24 @@ def _explicit_confirmation(message: str) -> bool:
     return normalized in CONFIRMATIONS
 
 
+def _reply_needs_polish(reply: str, message: str, profile: dict) -> bool:
+    without_negated_storage = re.sub(
+        r"(?:\b(?:not|never)\s+(?:been\s+)?(?:saved|stored|updated)\b|"
+        r"לא\s+(?:אופסנ\S*|אוחסנ\S*|נשמר\S*|עודכנ\S*|עדכנ\S*))",
+        "", reply, flags=re.I,
+    )
+    if re.search(r"\b(?:saved|stored|updated)\b|אופסנ|אוחסנ|נשמר|שמרתי|שמרנו|עודכנ|עדכנתי|עדכנו", without_negated_storage, re.I):
+        return True
+    if not any("\u0590" <= char <= "\u05ff" for char in message):
+        return False
+    without_profile_values = reply
+    for value in profile.values():
+        if isinstance(value, str) and value:
+            without_profile_values = re.sub(re.escape(value), "", without_profile_values,
+                                            flags=re.I)
+    return bool(re.search(r"[A-Za-zÀ-ÿ]", without_profile_values))
+
+
 COLLECTION_SCHEMA = {
     "type": "object", "properties": {
         "profile": PROFILE_SCHEMA,
@@ -292,6 +310,47 @@ async def collect_turn(azure, message: str, profile: dict, history: list[dict],
                 json.JSONDecodeError) as error:
             raise CollectionError("Invalid contact follow-up") from error
         awaiting = not new_issues
+    if _reply_needs_polish(reply, message, updated):
+        original_reply = reply
+        with tracer.start_as_current_span("chat.collection_reply_polish", record_exception=False):
+            polished = await azure.chat.completions.create(
+                model=deployment,
+                messages=[
+                    {"role": "system", "content":
+                     "Rewrite the assistant reply in the language of the user's latest "
+                     "message. For Hebrew, use Hebrew words and punctuation only, "
+                     "except names supplied in the profile. Preserve the factual "
+                     "profile details and the request to confirm or correct them. "
+                     "Never claim the profile was saved, stored, or updated on a server. "
+                     "Do not answer a medical service question before confirmation."},
+                    {"role": "user", "content": json.dumps({
+                        "latest_message": message, "reply": reply, "profile": updated,
+                    }, ensure_ascii=False)},
+                ],
+                response_format={"type": "json_schema", "json_schema": {
+                    "name": "collection_reply_polish", "strict": True,
+                    "schema": CORRECTION_SCHEMA,
+                }},
+            )
+        try:
+            reply = json.loads(polished.choices[0].message.content or "")["reply"].strip()
+            if not reply or _reply_needs_polish(reply, message, updated):
+                raise CollectionError("Invalid polished collection reply")
+            visible_values = (str(value) for value in updated.values()
+                              if value not in ("", None))
+            if any(value in original_reply and value not in reply
+                   for value in visible_values):
+                raise CollectionError("Polished reply omitted profile details")
+            if (awaiting and re.search(r"אשר|נכונ|confirm|correct", original_reply, re.I)
+                    and not re.search(r"אשר|נכונ|confirm|correct", reply, re.I)):
+                raise CollectionError("Polished reply omitted confirmation request")
+        except (KeyError, IndexError, TypeError, AttributeError,
+                json.JSONDecodeError) as error:
+            raise CollectionError("Invalid polished collection reply") from error
+        logger.info("collection_reply_polished", extra={
+            "event": "collection_reply_polished", "phase": "collect",
+            "request_id": request_id_var.get(), "trace_id": trace_id(),
+        })
     return CollectionResult("qa" if confirmed else "collect", reply, updated,
                             awaiting, confirmed,
                             contact_question,
