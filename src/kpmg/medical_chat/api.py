@@ -17,9 +17,9 @@ from opentelemetry.trace.status import Status, StatusCode
 from openai import APIError
 from pydantic import BaseModel, Field
 
-from .index import open_index
+from .index import index_path, open_index
 from .collection import CollectionError, collect_turn
-from .kb import HMOS, TIERS
+from .kb import HMOS
 from .profile import profile_issues
 from .qa import ChatService, GroundingError
 from .telemetry import logger, request_id_var, trace_id, tracer
@@ -119,7 +119,7 @@ def ready() -> dict[str, str]:
     try:
         with closing(open_index(
             ROOT / "data/phase_2",
-            Path(os.getenv("CHAT_INDEX_PATH", ROOT / ".run/chat-index.sqlite")),
+            index_path(ROOT),
             os.getenv("AZURE_OPENAI_EMBEDDING_DEPLOYMENT", "text-embedding-ada-002"),
         )):
             pass

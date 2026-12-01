@@ -15,6 +15,11 @@ EMBEDDING_DIMENSION = 1536
 EmbedBatch = Callable[[list[str]], list[list[float]]]
 
 
+def index_path(root: Path) -> Path:
+    """Resolve a relative CHAT_INDEX_PATH from the project root for every consumer."""
+    return root / os.getenv("CHAT_INDEX_PATH", ".run/chat-index.sqlite")
+
+
 def source_digest(source_dir: Path) -> str:
     paths = sorted(source_dir.glob("*.html"))
     if not paths:
