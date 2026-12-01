@@ -3,6 +3,8 @@
 import html
 import json
 import os
+import re
+import unicodedata
 
 import httpx
 
@@ -24,28 +26,49 @@ def _state(raw: str) -> dict:
     return data
 
 
-def _sources(citations: list[dict]) -> str:
+def _text_direction(value: str) -> str:
+    for character in value:
+        direction = unicodedata.bidirectional(character)
+        if direction in {"R", "AL"}:
+            return "rtl"
+        if direction == "L":
+            return "ltr"
+    return "ltr"
+
+
+def _message_text(value: str) -> str:
+    escaped = html.escape(value).replace("\n", "<br>")
+    escaped = re.sub(r"\[(\d+)\]", lambda match:
+                     f"<bdi dir='ltr'>[{match.group(1)}]</bdi>", escaped)
+    return f'<div class="chat-text" dir="auto">{escaped}</div>'
+
+
+def _sources(citations: list[dict], direction: str = "ltr") -> str:
     if not citations:
         return "No sources for this turn."
     lines = []
-    for number, source in enumerate(citations, 1):
+    for source in citations:
         title = html.escape(str(source.get("service", "Source")))
         excerpt = html.escape(str(source.get("excerpt", "")))
         location = html.escape(str(source.get("source_file", "")))
         row = source.get("source_row")
-        location += f" · row {html.escape(str(row))}" if row is not None else ""
-        lines.append(f"<li><strong>{title}</strong> · {location}<br>"
+        row_label = "שורה" if direction == "rtl" else "row"
+        location = f"<bdi dir='ltr'>{location}</bdi>"
+        if row is not None:
+            location += f" · {row_label} {html.escape(str(row))}"
+        lines.append(f"<li><strong dir='auto'>{title}</strong> · {location}<br>"
                      f"<span dir='auto'>{excerpt}</span></li>")
-    return ("<section class='answer-sources'><strong>Sources / מקורות</strong>"
-            f"<ol>{''.join(lines)}</ol></section>")
+    heading = "מקורות" if direction == "rtl" else "Sources"
+    return (f"<section class='answer-sources' dir='{direction}'><strong>{heading}</strong>"
+            f"<ol dir='{direction}'>{''.join(lines)}</ol></section>")
 
 
 def _chat_messages(transcript: list[dict]) -> list[dict]:
     messages = []
     for turn in transcript:
-        content = turn["content"]
+        content = _message_text(turn["content"])
         if turn["role"] == "assistant" and turn.get("citations"):
-            content = f"{content}\n\n{_sources(turn['citations'])}"
+            content += _sources(turn["citations"], _text_direction(turn["content"]))
         messages.append({"role": turn["role"], "content": content})
     return messages
 
@@ -103,8 +126,7 @@ def send_turn(message: str, raw: str, client: httpx.Client | None = None
             updated["_request_token"] = state["_request_token"]
         return (_chat_messages(transcript), json.dumps(updated, ensure_ascii=False),
                 _sources(updated["citations"]),
-                f"{'Q&A' if updated['phase'] == 'qa' else 'Collecting details'} · "
-                f"Request {result['request_id']}", "")
+                "Q&A" if updated["phase"] == "qa" else "Collecting details", "")
     except (httpx.HTTPError, ValueError, KeyError) as error:
         request_id = ""
         if isinstance(error, httpx.HTTPStatusError):

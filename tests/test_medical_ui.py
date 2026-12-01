@@ -36,7 +36,7 @@ class MedicalUiTests(unittest.TestCase):
             {"role": "assistant", "content": "Covered [1]"}])
         self.assertEqual(state["_request_token"], "turn-7")
         self.assertIn("Covered service", sources)
-        self.assertIn("req-123", status)
+        self.assertEqual(status, "Q&A")
 
     def test_collection_transition_resets_qa_context_but_preserves_transcript(self):
         def respond(request):
@@ -101,6 +101,37 @@ class MedicalUiTests(unittest.TestCase):
         chat, _, _, status = render_state("not-json")
         self.assertEqual(chat, [])
         self.assertIn("reset", status.lower())
+
+    def test_chat_renders_hebrew_punctuation_and_sources_in_message_direction(self):
+        state = {"phase": "qa", "profile": {}, "confirmed": True,
+                 "history": [], "transcript": [
+                     {"role": "user", "content": "מה ההטבה?"},
+                     {"role": "assistant", "content": "יש הנחה של 75% [1].",
+                      "citations": [{"service": "דיקור סיני", "source_file":
+                                     "alternative_services.html", "source_row": 1,
+                                     "excerpt": "75% הנחה, עד 18 טיפולים בשנה"}]},
+                 ], "citations": []}
+        chat, _, _, _ = render_state(json.dumps(state, ensure_ascii=False))
+        self.assertIn('dir="auto">מה ההטבה?</div>', chat[0]["content"])
+        self.assertIn('dir="auto">יש הנחה של 75%', chat[1]["content"])
+        self.assertIn("<bdi dir='ltr'>[1]</bdi>", chat[1]["content"])
+        self.assertIn("מקורות", chat[1]["content"])
+        self.assertIn("<ol dir='rtl'>", chat[1]["content"])
+        self.assertIn("alternative_services.html", chat[1]["content"])
+
+    def test_chat_escapes_untrusted_message_and_source_text(self):
+        state = {"phase": "qa", "profile": {}, "confirmed": True,
+                 "history": [], "transcript": [
+                     {"role": "user", "content": "<script>alert(1)</script>"},
+                     {"role": "assistant", "content": "Answer [1]",
+                      "citations": [{"service": "<img src=x>",
+                                     "source_file": "services.html", "source_row": 1,
+                                     "excerpt": "<script>alert(2)</script>"}]},
+                 ], "citations": []}
+        chat, _, _, _ = render_state(json.dumps(state))
+        self.assertNotIn("<script>", str(chat))
+        self.assertNotIn("<img src=x>", str(chat))
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", chat[0]["content"])
 
     def test_gradio_page_exposes_chat_without_server_side_state(self):
         from medical_chat_app import build_app

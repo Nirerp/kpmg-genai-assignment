@@ -39,6 +39,8 @@ COMMIT_SESSION = f"""(chat, raw, sources, status, message) => {{
     return [chat, clean, sources, status, message, [], '', '', '', ''];
 }}"""
 LOAD_SESSION = """(raw) => {
+    const composer = document.querySelector('#chat-message textarea');
+    if (composer) composer.setAttribute('dir', 'auto');
     let state;
     try {
         state = JSON.parse(sessionStorage.getItem('__KEY__') || '__DEFAULT__');
@@ -141,6 +143,13 @@ body, .gradio-container {
     color: var(--chat-muted);
     font-size: 0.86rem;
     line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+#chat-thread .chat-text {
+    text-align: start;
+    unicode-bidi: plaintext;
+    white-space: pre-wrap;
+    line-height: 1.6;
 }
 #chat-thread .answer-sources ol { margin: 8px 0 0; padding-inline-start: 1.4rem; }
 #chat-thread .answer-sources li { margin: 0 0 8px; padding-inline-start: 4px; }
@@ -161,6 +170,7 @@ body, .gradio-container {
     color: var(--chat-text) !important;
     font-size: 1rem !important;
     line-height: 1.5 !important;
+    text-align: start !important;
 }
 #chat-send {
     min-width: 84px;
