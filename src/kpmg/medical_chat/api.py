@@ -163,6 +163,7 @@ async def turn(request: TurnRequest, service: ChatService = Depends(get_chat_ser
                 service._client(), request.message, request.profile,
                 [message.model_dump() for message in request.history],
                 request.awaiting_confirmation,
+                deployment=os.getenv("AZURE_OPENAI_COLLECTION_DEPLOYMENT", "gpt-4o-mini"),
             )
         except CollectionError as error:
             logger.error("collection_failed", extra={

@@ -125,7 +125,7 @@ def start() -> None:
                   f"and UI http://127.0.0.1:{old['ui_port']}")
             return
         if any(_managed(old.get(name, {})) for name in ("api", "ui")):
-            raise RuntimeError("One managed service is still running; use make stop first")
+            raise RuntimeError("One managed service is still running; use make ocr-stop first")
         STATE_FILE.unlink()
     for name, port in (("API", api_port), ("UI", ui_port)):
         if _port_in_use(port):
@@ -173,7 +173,7 @@ def main() -> int:
                 return 1
             state = json.loads(STATE_FILE.read_text())
             if not all(_managed(state.get(name, {})) for name in ("api", "ui")):
-                print("Managed services are not both running; use make restart.")
+                print("Managed services are not both running; use make ocr-restart.")
                 return 1
             print(f"API: http://127.0.0.1:{state['api_port']}  UI: http://127.0.0.1:{state['ui_port']}")
         else:
