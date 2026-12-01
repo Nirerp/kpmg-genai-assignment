@@ -27,17 +27,24 @@ class FakeEmbeddings:
 
 class FakeCompletions:
     def __init__(self, source_id=EXPECTED, text="70% discount, up to 20 visits yearly.",
-                 quote="70% הנחה, עד 20 טיפולים בשנה", supported=True):
+                 quote="70% הנחה, עד 20 טיפולים בשנה", supported=True,
+                 require_context=False):
         self.source_id = source_id
         self.text = text
         self.quote = quote
         self.supported = supported
+        self.require_context = require_context
         self.called = False
 
     async def create(self, **kwargs):
         self.called = True
         if kwargs["response_format"]["json_schema"]["name"] == "claim_verification":
-            content = json.dumps({"supported": self.supported})
+            items = json.loads(kwargs["messages"][1]["content"])
+            has_context = all(item.get("service") == "דיקור סיני (אקופונקטורה)"
+                              and item.get("hmo") == "מכבי" and item.get("tier") == "זהב"
+                              for item in items)
+            content = json.dumps({"supported": self.supported and
+                                  (not self.require_context or has_context)})
         else:
             content = json.dumps({"claims": [{"text": self.text,
                                               "source_ids": [self.source_id],
@@ -88,6 +95,13 @@ class MedicalQATests(unittest.TestCase):
                          "70% הנחה, עד 20 טיפולים בשנה")
         self.assertNotIn("70% הנחה, עד 20 טיפולים בשנה", body["reply"])
         self.assertEqual(body["request_id"], result.headers["x-request-id"])
+
+    def test_verifier_sees_service_hmo_and_tier_besides_benefit_quote(self):
+        result = self.request(FakeCompletions(
+            text="חברי מכבי זהב זכאים ל-70% הנחה על דיקור סיני, עד 20 טיפולים בשנה.",
+            require_context=True))
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.json()["citations"][0]["source_id"], EXPECTED)
 
     def test_model_cannot_cite_unretrieved_source(self):
         result = self.request(FakeCompletions("other:source"))
