@@ -168,7 +168,7 @@ class ChatService:
                 for source_id in source_ids:
                     numbered.setdefault(source_id, len(numbered) + 1)
                     labels.append(f"[{numbered[source_id]}]")
-                parts.append(f"{text} {' '.join(labels)} (Source: {quote})")
+                parts.append(f"{text} {' '.join(labels)}")
             if verification_items:
                 with tracer.start_as_current_span("chat.verification", record_exception=False):
                     verdict = await azure.chat.completions.create(

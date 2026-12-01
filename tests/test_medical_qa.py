@@ -76,7 +76,7 @@ class MedicalQATests(unittest.TestCase):
             api.app.dependency_overrides.clear()
         return result
 
-    def test_answer_has_inline_verified_citation_and_source_excerpt(self):
+    def test_answer_cites_verified_source_without_repeating_excerpt(self):
         result = self.request(FakeCompletions())
         self.assertEqual(result.status_code, 200)
         body = result.json()
@@ -86,7 +86,7 @@ class MedicalQATests(unittest.TestCase):
                          "alternative_services.html")
         self.assertEqual(body["citations"][0]["excerpt"],
                          "70% הנחה, עד 20 טיפולים בשנה")
-        self.assertIn("70% הנחה, עד 20 טיפולים בשנה", body["reply"])
+        self.assertNotIn("70% הנחה, עד 20 טיפולים בשנה", body["reply"])
         self.assertEqual(body["request_id"], result.headers["x-request-id"])
 
     def test_model_cannot_cite_unretrieved_source(self):

@@ -33,10 +33,21 @@ def _sources(citations: list[dict]) -> str:
         excerpt = html.escape(str(source.get("excerpt", "")))
         location = html.escape(str(source.get("source_file", "")))
         row = source.get("source_row")
-        lines.append(f"<p><strong>[{number}] {title}</strong><br>"
-                     f"{location}{' · row ' + str(row) if row is not None else ''}<br>"
-                     f"<span dir='auto'>{excerpt}</span></p>")
-    return "\n".join(lines)
+        location += f" · row {html.escape(str(row))}" if row is not None else ""
+        lines.append(f"<li><strong>{title}</strong> · {location}<br>"
+                     f"<span dir='auto'>{excerpt}</span></li>")
+    return ("<section class='answer-sources'><strong>Sources / מקורות</strong>"
+            f"<ol>{''.join(lines)}</ol></section>")
+
+
+def _chat_messages(transcript: list[dict]) -> list[dict]:
+    messages = []
+    for turn in transcript:
+        content = turn["content"]
+        if turn["role"] == "assistant" and turn.get("citations"):
+            content = f"{content}\n\n{_sources(turn['citations'])}"
+        messages.append({"role": turn["role"], "content": content})
+    return messages
 
 
 def render_state(raw: str) -> tuple[list[dict], str, str, str]:
@@ -44,7 +55,7 @@ def render_state(raw: str) -> tuple[list[dict], str, str, str]:
         state = _state(raw)
     except (ValueError, TypeError):
         return [], json.dumps(DEFAULT_STATE), "", "Browser state was reset."
-    return (state["transcript"], json.dumps(state, ensure_ascii=False),
+    return (_chat_messages(state["transcript"]), json.dumps(state, ensure_ascii=False),
             _sources(state.get("citations", [])),
             "Q&A" if state.get("phase") == "qa" else "Collecting details")
 
@@ -56,7 +67,7 @@ def send_turn(message: str, raw: str, client: httpx.Client | None = None
     except (ValueError, TypeError):
         state = dict(DEFAULT_STATE)
     if not message or not message.strip():
-        return (state["transcript"], json.dumps(state, ensure_ascii=False),
+        return (_chat_messages(state["transcript"]), json.dumps(state, ensure_ascii=False),
                 _sources(state.get("citations", [])), "Enter a message.", message)
 
     payload = {"phase": state["phase"], "message": message.strip(),
@@ -75,7 +86,8 @@ def send_turn(message: str, raw: str, client: httpx.Client | None = None
         reply = result["reply"]
         transcript = (state["transcript"] + [
             {"role": "user", "content": message.strip()},
-            {"role": "assistant", "content": reply},
+            {"role": "assistant", "content": reply,
+             "citations": result.get("citations", [])},
         ])[-80:]
         history = [] if state["phase"] == "collect" and result["phase"] == "qa" else (
             state["history"] + [
@@ -89,7 +101,7 @@ def send_turn(message: str, raw: str, client: httpx.Client | None = None
                    "citations": result.get("citations", [])}
         if "_request_token" in state:
             updated["_request_token"] = state["_request_token"]
-        return (transcript, json.dumps(updated, ensure_ascii=False),
+        return (_chat_messages(transcript), json.dumps(updated, ensure_ascii=False),
                 _sources(updated["citations"]),
                 f"{'Q&A' if updated['phase'] == 'qa' else 'Collecting details'} · "
                 f"Request {result['request_id']}", "")
@@ -103,5 +115,5 @@ def send_turn(message: str, raw: str, client: httpx.Client | None = None
         elif isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 409:
             detail = "Confirm your details before asking a service question."
         status = f"{detail} Request {request_id}".strip()
-        return (state["transcript"], json.dumps(state, ensure_ascii=False),
+        return (_chat_messages(state["transcript"]), json.dumps(state, ensure_ascii=False),
                 _sources(state.get("citations", [])), status, message)
