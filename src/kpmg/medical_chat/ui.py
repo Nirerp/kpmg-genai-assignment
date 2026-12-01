@@ -73,9 +73,7 @@ def _sources(citations: list[dict], direction: str = "ltr") -> str:
 def _chat_messages(transcript: list[dict]) -> list[dict]:
     messages = []
     for turn in transcript:
-        content = ("<div class='chat-text chat-loading' dir='auto' "
-                   "role='status' aria-live='polite'>...</div>"
-                   if turn.get("pending") else _message_text(turn["content"]))
+        content = _message_text(turn["content"])
         if turn["role"] == "assistant" and turn.get("citations"):
             content += _sources(turn["citations"], _text_direction(turn["content"]))
         messages.append({"role": turn["role"], "content": content})
@@ -92,23 +90,6 @@ def render_state(raw: str) -> tuple[list[dict], str, str, str]:
     return (_chat_messages(state["transcript"]), json.dumps(state, ensure_ascii=False),
             _sources(state.get("citations", [])),
             "Q&A" if state.get("phase") == "qa" else "Collecting details")
-
-
-def stage_turn(message: str, raw: str) -> tuple[list[dict], str, str, str]:
-    """Show a local preview before the API call without advancing client history."""
-    try:
-        state = _state(raw)
-    except (ValueError, TypeError):
-        state = deepcopy(DEFAULT_STATE)
-    clean = message.strip() if message else ""
-    if not clean:
-        return (_chat_messages(state["transcript"]),
-                json.dumps(state, ensure_ascii=False), message, "")
-    preview = state["transcript"] + [
-        {"role": "user", "content": clean},
-        {"role": "assistant", "content": "...", "pending": True},
-    ]
-    return (_chat_messages(preview), json.dumps(state, ensure_ascii=False), "", clean)
 
 
 def send_turn(message: str, raw: str, client: httpx.Client | None = None

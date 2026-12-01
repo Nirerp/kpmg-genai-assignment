@@ -5,27 +5,42 @@ import os
 
 import gradio as gr
 
-from kpmg.medical_chat.ui import DEFAULT_STATE, render_state, send_turn, stage_turn
+from kpmg.medical_chat.ui import DEFAULT_STATE, render_state, send_turn
 
 
 STORAGE_KEY = "kpmg-medical-chat-session"
 DEFAULT_BROWSER_STATE = json.dumps(DEFAULT_STATE, ensure_ascii=False)
 DEFAULT_BROWSER_STATE_JS = json.dumps(DEFAULT_BROWSER_STATE, ensure_ascii=False)
 DEFAULT_CHAT_JSON = json.dumps(render_state("")[0], ensure_ascii=False)
-READ_SESSION = """(message, raw) => {
+STAGE_TURN = r"""(message, raw, chat) => {
+    const key = '__KEY__';
     let state;
     try {
-        state = JSON.parse(sessionStorage.getItem('__KEY__') || __DEFAULT__);
+        state = JSON.parse(sessionStorage.getItem(key) || __DEFAULT__);
         if (!Array.isArray(state.history) || !Array.isArray(state.transcript))
             throw new Error('Invalid state');
     } catch (_) {
-        sessionStorage.removeItem('__KEY__');
+        sessionStorage.removeItem(key);
         state = JSON.parse(__DEFAULT__);
     }
+    const skip = {__type__: 'update'};
+    if (!message?.trim()) return [skip, skip, skip, '', skip];
+    if (sessionStorage.getItem(key + '-pending')) {
+        return [skip, JSON.stringify({_request_token: 'stale'}), skip, '', skip];
+    }
     const token = crypto.randomUUID();
-    sessionStorage.setItem('__KEY__-pending', token);
+    sessionStorage.setItem(key + '-pending', token);
     state._request_token = token;
-    return [message, JSON.stringify(state)];
+    const cleanMessage = message.trim();
+    const escaped = cleanMessage.replace(/[&<>"']/g, (character) =>
+        ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[character]))
+        .replace(/\n/g, '<br>');
+    const preview = [...(Array.isArray(chat) ? chat : []),
+        {role: 'user', content: `<div class="chat-text" dir="auto">${escaped}</div>`},
+        {role: 'assistant', content: `<div class="chat-text chat-loading" dir="auto"
+            role="status" aria-live="polite">...</div>`}];
+    return [preview, JSON.stringify(state), '', cleanMessage,
+            {__type__: 'update', interactive: false}];
 }""".replace("__KEY__", STORAGE_KEY).replace("__DEFAULT__", DEFAULT_BROWSER_STATE_JS)
 COMMIT_SESSION = f"""(chat, raw, sources, status, message) => {{
     const state = JSON.parse(raw);
@@ -39,16 +54,6 @@ COMMIT_SESSION = f"""(chat, raw, sources, status, message) => {{
     sessionStorage.setItem('{STORAGE_KEY}', clean);
     return [chat, clean, sources, status, message,
             {{__type__: 'update', interactive: true}}, [], '', '', '', ''];
-}}"""
-COMMIT_PREVIEW = f"""(preview, raw, cleared, pendingMessage) => {{
-    const state = JSON.parse(raw);
-    if (state._request_token !== sessionStorage.getItem('{STORAGE_KEY}-pending')) {{
-        const skip = {{__type__: 'update'}};
-        return [skip, skip, skip, '', '', [], ''];
-    }}
-    return [preview, cleared, {{__type__: 'update', interactive: false}},
-            pendingMessage, {{__type__: 'update'}}, {{__type__: 'update'}},
-            {{__type__: 'update'}}];
 }}"""
 LOAD_SESSION = """(raw) => {
     const composer = document.querySelector('#chat-message textarea');
@@ -107,7 +112,7 @@ CLEAR_SESSION = f"""() => {{
     sessionStorage.removeItem('{STORAGE_KEY}');
     return [{DEFAULT_CHAT_JSON}, '', '', 'Collecting details', '',
             {{__type__: 'update', interactive: true}}, [], '', '', '', '',
-            [], '', '', '', '', '', '', []];
+            [], '', '', '', '', ''];
 }}"""
 
 CSS = """
@@ -288,8 +293,6 @@ def build_app() -> gr.Blocks:
         pending_message = gr.Textbox(visible=False)
         staged_state = gr.Textbox(visible=False)
         staged_message = gr.Textbox(visible=False)
-        staged_cleared = gr.Textbox(visible=False)
-        staged_chat = gr.Chatbot(visible=False, buttons=[])
         load_chat = gr.Chatbot(visible=False, buttons=[])
         load_state = gr.Textbox(visible=False)
         load_sources = gr.Textbox(visible=False)
@@ -305,18 +308,11 @@ def build_app() -> gr.Blocks:
                                load_state, load_sources, load_status],
                       js=COMMIT_LOAD, queue=False)
 
-        staged = gr.on(triggers=[send.click, message.submit], fn=stage_turn,
-                      inputs=[message, state],
-                      outputs=[staged_chat, staged_state, staged_cleared,
-                               staged_message],
-                      js=READ_SESSION, queue=False, trigger_mode="once")
-        previewed = staged.then(fn=None,
-                                inputs=[staged_chat, staged_state, staged_cleared,
-                                        staged_message],
-                                outputs=[chat, message, send, staged_message,
-                                         staged_state, staged_chat, staged_cleared],
-                                js=COMMIT_PREVIEW, queue=False)
-        event = previewed.then(fn=send_turn,
+        staged = gr.on(triggers=[send.click, message.submit], fn=None,
+                       inputs=[message, state, chat],
+                       outputs=[chat, staged_state, message, staged_message, send],
+                       js=STAGE_TURN, queue=False, trigger_mode="once")
+        event = staged.then(fn=send_turn,
                             inputs=[staged_message, staged_state],
                             outputs=[pending_chat, pending_state, pending_sources,
                                      pending_status, pending_message],
@@ -333,8 +329,7 @@ def build_app() -> gr.Blocks:
                              pending_chat, pending_state, pending_sources,
                              pending_status, pending_message, load_chat,
                              load_state, load_sources, load_status,
-                             staged_state, staged_message, staged_cleared,
-                             staged_chat],
+                             staged_state, staged_message],
                     js=CLEAR_SESSION, queue=False)
     return demo
 
