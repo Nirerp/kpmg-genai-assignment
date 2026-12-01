@@ -80,11 +80,15 @@ class MedicalUiTests(unittest.TestCase):
         first_chat, first_raw, _, _, _ = send_turn("Dental?", "", client)
         second_chat, second_raw, _, _, _ = send_turn("Optometry?", first_raw, client)
 
-        self.assertIn("Dental benefit", first_chat[1]["content"])
-        self.assertIn("Dental benefit", second_chat[1]["content"])
-        self.assertNotIn("Eye benefit", second_chat[1]["content"])
-        self.assertIn("Eye benefit", second_chat[3]["content"])
-        self.assertNotIn("Dental benefit", second_chat[3]["content"])
+        first_answer = next(turn["content"] for turn in first_chat
+                            if "Dental coverage" in turn["content"])
+        second_answers = [turn["content"] for turn in second_chat
+                          if "coverage" in turn["content"]]
+        self.assertIn("Dental benefit", first_answer)
+        self.assertIn("Dental benefit", second_answers[0])
+        self.assertNotIn("Eye benefit", second_answers[0])
+        self.assertIn("Eye benefit", second_answers[1])
+        self.assertNotIn("Dental benefit", second_answers[1])
         restored, _, _, _ = render_state(second_raw)
         self.assertEqual(restored, second_chat)
 
@@ -99,8 +103,36 @@ class MedicalUiTests(unittest.TestCase):
 
     def test_render_state_rejects_corrupt_browser_data(self):
         chat, _, _, status = render_state("not-json")
-        self.assertEqual(chat, [])
+        self.assertEqual(len(chat), 1)
+        self.assertEqual(chat[0]["role"], "assistant")
         self.assertIn("reset", status.lower())
+
+    def test_new_tab_greets_in_both_languages_without_sending_history_to_api(self):
+        chat, raw, _, status = render_state("")
+        state = json.loads(raw)
+        self.assertEqual(status, "Collecting details")
+        self.assertEqual(len(chat), 1)
+        self.assertEqual(chat[0]["role"], "assistant")
+        self.assertIn("all your details in one message", chat[0]["content"])
+        self.assertIn("כל הפרטים בהודעה אחת", chat[0]["content"])
+        self.assertEqual(state["history"], [])
+
+        seen = []
+
+        def respond(request):
+            seen.append(json.loads(request.content))
+            return httpx.Response(200, json={
+                "phase": "collect", "reply": "Please confirm these details.",
+                "profile": {"firstName": "Dina", "lastName": "Levi"},
+                "confirmed": False, "awaiting_confirmation": True,
+                "citations": [], "request_id": "req-welcome",
+            })
+
+        client = httpx.Client(transport=httpx.MockTransport(respond),
+                              base_url="http://test")
+        _, updated_raw, _, _, _ = send_turn("All my details", raw, client)
+        self.assertEqual(seen[0]["history"], [])
+        self.assertEqual(json.loads(updated_raw)["transcript"][0]["role"], "assistant")
 
     def test_chat_renders_hebrew_punctuation_and_sources_in_message_direction(self):
         state = {"phase": "qa", "profile": {}, "confirmed": True,
