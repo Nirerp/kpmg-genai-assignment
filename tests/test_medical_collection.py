@@ -112,7 +112,9 @@ class MedicalCollectionTests(unittest.TestCase):
     def test_truthful_negative_storage_statement_needs_no_repair(self):
         for message, reply in (
             ("שמי דנה", "הפרטים לא נשמרו בשרת. אנא אשרי אם הפרטים נכונים."),
+            ("שמי דנה", "לא שמרתי את הפרטים שלך. אנא אשרי אם הפרטים נכונים."),
             ("My name is Dina", "Your details were not saved on a server. Please confirm."),
+            ("My name is Dina", "I haven't saved your details. Please confirm."),
         ):
             with self.subTest(reply=reply):
                 completions = FakeCompletions(reply=reply)
