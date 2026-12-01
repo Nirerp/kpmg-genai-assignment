@@ -80,6 +80,14 @@ def _chat_messages(transcript: list[dict]) -> list[dict]:
     return messages
 
 
+def _display_transcript_for_turn(transcript: list[dict], message: str) -> list[dict]:
+    if (len(transcript) >= 2 and transcript[-1].get("failed") and
+            transcript[-2].get("role") == "user" and
+            transcript[-2].get("content") == message.strip()):
+        return transcript[:-2]
+    return transcript
+
+
 def render_state(raw: str) -> tuple[list[dict], str, str, str]:
     try:
         state = _state(raw)
@@ -116,7 +124,7 @@ def send_turn(message: str, raw: str, client: httpx.Client | None = None
         response.raise_for_status()
         result = response.json()
         reply = result["reply"]
-        transcript = (state["transcript"] + [
+        transcript = (_display_transcript_for_turn(state["transcript"], message) + [
             {"role": "user", "content": message.strip()},
             {"role": "assistant", "content": reply,
              "citations": result.get("citations", [])},
@@ -146,9 +154,11 @@ def send_turn(message: str, raw: str, client: httpx.Client | None = None
         elif isinstance(error, httpx.HTTPStatusError) and error.response.status_code == 409:
             detail = "Confirm your details before asking a service question."
         status = f"{detail} Request {request_id}".strip()
-        visible_turns = state["transcript"] + [
+        visible_turns = _display_transcript_for_turn(state["transcript"], message) + [
             {"role": "user", "content": message.strip()},
-            {"role": "assistant", "content": status},
+            {"role": "assistant", "content": status, "failed": True},
         ]
-        return (_chat_messages(visible_turns), json.dumps(state, ensure_ascii=False),
+        updated = {**state, "transcript": visible_turns[-80:]}
+        return (_chat_messages(updated["transcript"]),
+                json.dumps(updated, ensure_ascii=False),
                 _sources(state.get("citations", [])), status, message)
