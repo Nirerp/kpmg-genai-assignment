@@ -1,5 +1,6 @@
 """Client-state adapter for the medical-chat Gradio page."""
 
+from copy import deepcopy
 import html
 import json
 import os
@@ -9,16 +10,22 @@ import unicodedata
 import httpx
 
 
+WELCOME_MESSAGE = (
+    "Hi! I can help you find medical services. Share all your details in one "
+    "message, or start anywhere and we can go step by step.\n"
+    "שלום! אפשר לשלוח את כל הפרטים בהודעה אחת, או להתחיל בפרט אחד ולהתקדם יחד."
+)
 DEFAULT_STATE = {
     "phase": "collect", "profile": {}, "confirmed": False,
-    "awaiting_confirmation": False, "history": [], "transcript": [],
+    "awaiting_confirmation": False, "history": [],
+    "transcript": [{"role": "assistant", "content": WELCOME_MESSAGE}],
     "citations": [],
 }
 
 
 def _state(raw: str) -> dict:
     if not raw:
-        return dict(DEFAULT_STATE)
+        return deepcopy(DEFAULT_STATE)
     data = json.loads(raw)
     if not isinstance(data, dict) or not isinstance(data.get("history"), list) \
             or not isinstance(data.get("transcript"), list):
@@ -77,7 +84,9 @@ def render_state(raw: str) -> tuple[list[dict], str, str, str]:
     try:
         state = _state(raw)
     except (ValueError, TypeError):
-        return [], json.dumps(DEFAULT_STATE), "", "Browser state was reset."
+        state = deepcopy(DEFAULT_STATE)
+        return (_chat_messages(state["transcript"]),
+                json.dumps(state, ensure_ascii=False), "", "Browser state was reset.")
     return (_chat_messages(state["transcript"]), json.dumps(state, ensure_ascii=False),
             _sources(state.get("citations", [])),
             "Q&A" if state.get("phase") == "qa" else "Collecting details")
@@ -88,7 +97,7 @@ def send_turn(message: str, raw: str, client: httpx.Client | None = None
     try:
         state = _state(raw)
     except (ValueError, TypeError):
-        state = dict(DEFAULT_STATE)
+        state = deepcopy(DEFAULT_STATE)
     if not message or not message.strip():
         return (_chat_messages(state["transcript"]), json.dumps(state, ensure_ascii=False),
                 _sources(state.get("citations", [])), "Enter a message.", message)

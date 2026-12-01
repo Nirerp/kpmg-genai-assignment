@@ -1,31 +1,32 @@
 """Gradio client for the stateless medical-services chat API."""
 
+import json
 import os
 
 import gradio as gr
 
-from kpmg.medical_chat.ui import render_state, send_turn
+from kpmg.medical_chat.ui import DEFAULT_STATE, render_state, send_turn
 
 
 STORAGE_KEY = "kpmg-medical-chat-session"
-DEFAULT_BROWSER_STATE = ('{"phase":"collect","profile":{},"confirmed":false,'
-                         '"awaiting_confirmation":false,"history":[],"transcript":[],'
-                         '"citations":[]}')
+DEFAULT_BROWSER_STATE = json.dumps(DEFAULT_STATE, ensure_ascii=False)
+DEFAULT_BROWSER_STATE_JS = json.dumps(DEFAULT_BROWSER_STATE, ensure_ascii=False)
+DEFAULT_CHAT_JSON = json.dumps(render_state("")[0], ensure_ascii=False)
 READ_SESSION = """(message, raw) => {
     let state;
     try {
-        state = JSON.parse(sessionStorage.getItem('__KEY__') || '__DEFAULT__');
+        state = JSON.parse(sessionStorage.getItem('__KEY__') || __DEFAULT__);
         if (!Array.isArray(state.history) || !Array.isArray(state.transcript))
             throw new Error('Invalid state');
     } catch (_) {
         sessionStorage.removeItem('__KEY__');
-        state = JSON.parse('__DEFAULT__');
+        state = JSON.parse(__DEFAULT__);
     }
     const token = crypto.randomUUID();
     sessionStorage.setItem('__KEY__-pending', token);
     state._request_token = token;
     return [message, JSON.stringify(state)];
-}""".replace("__KEY__", STORAGE_KEY).replace("__DEFAULT__", DEFAULT_BROWSER_STATE)
+}""".replace("__KEY__", STORAGE_KEY).replace("__DEFAULT__", DEFAULT_BROWSER_STATE_JS)
 COMMIT_SESSION = f"""(chat, raw, sources, status, message) => {{
     const state = JSON.parse(raw);
     if (state._request_token !== sessionStorage.getItem('{STORAGE_KEY}-pending')) {{
@@ -66,18 +67,18 @@ LOAD_SESSION = """(raw) => {
     }
     let state;
     try {
-        state = JSON.parse(sessionStorage.getItem('__KEY__') || '__DEFAULT__');
+        state = JSON.parse(sessionStorage.getItem('__KEY__') || __DEFAULT__);
         if (!Array.isArray(state.history) || !Array.isArray(state.transcript))
             throw new Error('Invalid state');
     } catch (_) {
         sessionStorage.removeItem('__KEY__');
-        state = JSON.parse('__DEFAULT__');
+        state = JSON.parse(__DEFAULT__);
     }
     const token = crypto.randomUUID();
     sessionStorage.setItem('__KEY__-pending', token);
     state._request_token = token;
     return JSON.stringify(state);
-}""".replace("__KEY__", STORAGE_KEY).replace("__DEFAULT__", DEFAULT_BROWSER_STATE)
+}""".replace("__KEY__", STORAGE_KEY).replace("__DEFAULT__", DEFAULT_BROWSER_STATE_JS)
 COMMIT_LOAD = f"""(chat, raw, sources, status) => {{
     const state = JSON.parse(raw);
     if (state._request_token !== sessionStorage.getItem('{STORAGE_KEY}-pending')) {{
@@ -93,7 +94,7 @@ COMMIT_LOAD = f"""(chat, raw, sources, status) => {{
 CLEAR_SESSION = f"""() => {{
     sessionStorage.removeItem('{STORAGE_KEY}-pending');
     sessionStorage.removeItem('{STORAGE_KEY}');
-    return [[], '', '', 'Collecting details', '', [], '', '', '', '',
+    return [{DEFAULT_CHAT_JSON}, '', '', 'Collecting details', '', [], '', '', '', '',
             [], '', '', ''];
 }}"""
 
