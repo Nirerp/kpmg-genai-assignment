@@ -15,7 +15,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor, SpanExporter, Sp
 request_id_var: ContextVar[str] = ContextVar("chat_request_id", default="")
 LOG_FIELDS = ("event", "request_id", "trace_id", "phase", "status_code",
               "duration_ms", "error_type", "result_count", "source_ids",
-              "input_tokens", "output_tokens")
+              "input_tokens", "output_tokens", "missing_fields")
 SPAN_FIELDS = ("phase", "status_code", "result_count", "error_type",
                "input_tokens", "output_tokens")
 
