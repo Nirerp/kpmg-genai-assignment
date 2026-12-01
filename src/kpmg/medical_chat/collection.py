@@ -48,12 +48,13 @@ def _reply_needs_polish(reply: str, message: str, profile: dict) -> bool:
         r"\b(?:saved|stored|updated)\b|אופסנ|אוחסנ|נשמר|שמרתי|שמרנו|עודכנ|עדכנתי|עדכנו",
         reply, re.I,
     )
+    previous_verb_end = 0
     for verb in storage_verbs:
-        clause = re.split(
-            r"[.!?;:,،\n]|\b(?:but|however)\b|(?<!\w)(?:אבל|אך)(?!\w)",
-            reply[:verb.start()], flags=re.I,
-        )[-1]
-        if not re.search(r"\b(?:not|never|\w+n't)\b|(?<!\w)לא(?!\w)", clause, re.I):
+        clause = re.split(r"[.!?;:,،\n]", reply[previous_verb_end:verb.start()])[-1]
+        nearby_words = " ".join(re.findall(r"[\w']+", clause)[-3:])
+        previous_verb_end = verb.end()
+        if not re.search(r"\b(?:not|never|\w+n't)\b|(?<!\w)לא(?!\w)",
+                         nearby_words, re.I):
             return True
     if not any("\u0590" <= char <= "\u05ff" for char in message):
         return False

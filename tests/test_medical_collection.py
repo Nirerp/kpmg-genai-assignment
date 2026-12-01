@@ -129,7 +129,9 @@ class MedicalCollectionTests(unittest.TestCase):
         for message, reply in (
             ("שמי דנה", "לא שמרתי קודם. עכשיו שמרתי את הפרטים שלך. אנא אשרי אם הם נכונים."),
             ("שמי דנה", "לא שמרתי קודם אבל עכשיו שמרתי את הפרטים שלך. אנא אשרי אם הם נכונים."),
+            ("שמי דנה", "לא שמרתי קודם ועכשיו שמרתי את הפרטים שלך. אנא אשרי אם הם נכונים."),
             ("My name is Dina", "I did not save before but I saved them now. Please confirm."),
+            ("My name is Dina", "I did not save before and now I saved your details. Please confirm."),
         ):
             with self.subTest(reply=reply):
                 completions = FakeCompletions(
