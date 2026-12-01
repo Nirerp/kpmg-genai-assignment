@@ -18,7 +18,7 @@ PROFILE = {"firstName": "Alice", "lastName": "Sample", "idNumber": "123456782",
 class FakeCompletions:
     def __init__(self, profile=PROFILE, ask_confirmation=True, user_confirmed=False,
                  reply="Please confirm these details.", next_field="", repaired_profile=None,
-                 public_contact_question="", contact_hmo=""):
+                 public_contact_question="", contact_hmo="", service_question=False):
         self.profile = profile
         self.ask_confirmation = ask_confirmation
         self.user_confirmed = user_confirmed
@@ -27,6 +27,7 @@ class FakeCompletions:
         self.repaired_profile = repaired_profile or profile
         self.public_contact_question = public_contact_question
         self.contact_hmo = contact_hmo
+        self.service_question = service_question
         self.correction_called = False
         self.repair_called = False
 
@@ -53,7 +54,8 @@ class FakeCompletions:
                        "user_confirmed": self.user_confirmed,
                        "next_field": self.next_field,
                        "public_contact_question": self.public_contact_question,
-                       "contact_hmo": self.contact_hmo}
+                       "contact_hmo": self.contact_hmo,
+                       "service_question": self.service_question}
         return SimpleNamespace(choices=[SimpleNamespace(
             message=SimpleNamespace(content=json.dumps(payload)))],
             usage=SimpleNamespace(prompt_tokens=60, completion_tokens=25))
@@ -72,6 +74,33 @@ class MedicalCollectionTests(unittest.TestCase):
         confirmed = asyncio.run(collect_turn(azure, "Yes, I confirm", PROFILE, [], True))
         self.assertEqual(confirmed.phase, "qa")
         self.assertTrue(confirmed.confirmed)
+
+    def test_benefit_question_cannot_confirm_profile_or_repeat_saved_claim(self):
+        completions = FakeCompletions(
+            profile=PROFILE, user_confirmed=True, ask_confirmation=False,
+            service_question=True,
+            reply="הפרטים שלך עודכנו בהצלחה. אנא אשרי את הפרטים.")
+        azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+        result = asyncio.run(collect_turn(
+            azure, "לא, מה ההטבות שיש לי בדיקור סיני?", PROFILE,
+            [{"role": "assistant", "content": "האם הפרטים נכונים?"}], True))
+        self.assertEqual(result.phase, "collect")
+        self.assertFalse(result.confirmed)
+        self.assertTrue(result.awaiting_confirmation)
+        self.assertIn("לאשר", result.reply)
+        self.assertNotIn("עודכנו", result.reply)
+
+    def test_benefit_question_stays_unconfirmed_even_if_model_misses_intent(self):
+        completions = FakeCompletions(profile=PROFILE, user_confirmed=True,
+                                      ask_confirmation=False, service_question=False,
+                                      reply="הפרטים שלך עודכנו בהצלחה. אנא אשרי.")
+        azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+        result = asyncio.run(collect_turn(
+            azure, "מה ההטבות שמגיעות לי ברפואה משלימה?", PROFILE, [], True))
+        self.assertEqual(result.phase, "collect")
+        self.assertFalse(result.confirmed)
+        self.assertTrue(result.awaiting_confirmation)
+        self.assertNotIn("עודכנו", result.reply)
 
     def test_correction_to_reviewed_profile_requires_new_confirmation(self):
         completions = FakeCompletions(profile={**PROFILE, "age": 36},
