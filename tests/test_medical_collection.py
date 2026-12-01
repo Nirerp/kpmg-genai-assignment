@@ -126,12 +126,20 @@ class MedicalCollectionTests(unittest.TestCase):
                 self.assertFalse(completions.polish_called)
 
     def test_positive_storage_claim_after_negated_sentence_is_repaired(self):
-        completions = FakeCompletions(
-            reply="לא שמרתי קודם. עכשיו שמרתי את הפרטים שלך. אנא אשרי אם הם נכונים.")
-        azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))
-        result = asyncio.run(collect_turn(azure, "שמי דנה", {}, [], False))
-        self.assertTrue(completions.polish_called)
-        self.assertEqual(result.reply, completions.polished_reply)
+        for message, reply in (
+            ("שמי דנה", "לא שמרתי קודם. עכשיו שמרתי את הפרטים שלך. אנא אשרי אם הם נכונים."),
+            ("שמי דנה", "לא שמרתי קודם אבל עכשיו שמרתי את הפרטים שלך. אנא אשרי אם הם נכונים."),
+            ("My name is Dina", "I did not save before but I saved them now. Please confirm."),
+        ):
+            with self.subTest(reply=reply):
+                completions = FakeCompletions(
+                    reply=reply,
+                    polished_reply=("Please confirm the details." if message.startswith("My")
+                                    else "אנא אשרי אם הפרטים נכונים."))
+                azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+                result = asyncio.run(collect_turn(azure, message, {}, [], False))
+                self.assertTrue(completions.polish_called)
+                self.assertEqual(result.reply, completions.polished_reply)
 
     def test_complete_profile_still_needs_a_separate_confirmation_turn(self):
         completions = FakeCompletions(user_confirmed=True)

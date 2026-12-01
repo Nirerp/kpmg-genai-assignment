@@ -49,7 +49,10 @@ def _reply_needs_polish(reply: str, message: str, profile: dict) -> bool:
         reply, re.I,
     )
     for verb in storage_verbs:
-        clause = re.split(r"[.!?;:,،\n]", reply[:verb.start()])[-1]
+        clause = re.split(
+            r"[.!?;:,،\n]|\b(?:but|however)\b|(?<!\w)(?:אבל|אך)(?!\w)",
+            reply[:verb.start()], flags=re.I,
+        )[-1]
         if not re.search(r"\b(?:not|never|\w+n't)\b|(?<!\w)לא(?!\w)", clause, re.I):
             return True
     if not any("\u0590" <= char <= "\u05ff" for char in message):
