@@ -129,13 +129,13 @@ make chat-index
 make chat-start
 ```
 
-Open the Gradio URL printed by `make chat-start` (normally `http://127.0.0.1:7860`). The chat API normally listens on port 8001. `make chat-status` shows both URLs; `make chat-stop` stops only the chat processes; `make chat-restart` restarts them. To choose other ports, pass `CHAT_API_PORT=8011 CHAT_UI_PORT=7861` to `make chat-start`. Part 1's `make start` and `make stop` remain separate.
+Open the Gradio URL printed by `make chat-start` (normally `http://127.0.0.1:7860`). Press **Enter** to send a message or **Shift+Enter** to add a line; the Send button works too. The chat API normally listens on port 8001. `make chat-status` shows both URLs; `make chat-stop` stops only the chat processes; `make chat-restart` restarts them. To choose other ports, pass `CHAT_API_PORT=8011 CHAT_UI_PORT=7861` to `make chat-start`. Part 1's `make start` and `make stop` remain separate.
 
 The index is a local, ignored SQLite file at `.run/chat-index.sqlite`. It holds FTS5 keyword entries, source metadata, and ADA 002 vectors for individual benefit records. Re-run `make chat-index` after editing the HTML files or changing the embedding deployment; the API rejects a stale index. `GET http://127.0.0.1:8001/ready` checks the index, while `/health` checks only the process. The indexed source text stays on disk; the application does not need Qdrant or an orchestration framework.
 
 For a question, retrieval filters records by health fund and tier, combines phrase/keyword/BM25 results with vector similarity, and ranks them with reciprocal rank fusion. GPT-4o returns claims with source IDs and exact evidence quotes using a strict JSON schema. The service checks those IDs and quotes against retrieved records and asks the model to verify that the claims are supported. Each answer shows `[1]`-style references followed by its own numbered source list with filenames, rows, and excerpts. The chat displays Hebrew and English messages in their natural reading direction. If evidence is insufficient, the chatbot says so. These checks reduce unsupported answers but cannot prove every medical or insurance claim correct; compare important answers with the original HTML source.
 
-The API has no user session store. Gradio keeps the profile, conversation, and latest citations in the current tab's `sessionStorage` and sends the needed state with each turn. **Clear this session** removes that browser data. Intake history is kept in the browser transcript but not forwarded as Q&A context after confirmation. Separate browser tabs can talk to the API concurrently.
+The API has no user session store. Gradio keeps the profile, conversation, and per-answer citations in the current tab's `sessionStorage` and sends the needed state with each turn. **New chat** removes that browser data. Intake history is kept in the browser transcript but not forwarded as Q&A context after confirmation. Separate browser tabs can talk to the API concurrently.
 
 ### Validation and errors
 

@@ -41,6 +41,28 @@ COMMIT_SESSION = f"""(chat, raw, sources, status, message) => {{
 LOAD_SESSION = """(raw) => {
     const composer = document.querySelector('#chat-message textarea');
     if (composer) composer.setAttribute('dir', 'auto');
+    if (!window.__kpmgChatEnterBound) {
+        document.addEventListener('keydown', (event) => {
+            if (!event.target?.matches?.('#chat-message textarea') ||
+                    event.key !== 'Enter') return;
+            if (event.isComposing || event.keyCode === 229) {
+                event.stopImmediatePropagation();
+                return;
+            }
+            if (event.ctrlKey || event.altKey || event.metaKey) return;
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            if (event.shiftKey) {
+                const textarea = event.target;
+                textarea.setRangeText('\\n', textarea.selectionStart,
+                                      textarea.selectionEnd, 'end');
+                textarea.dispatchEvent(new Event('input', {bubbles: true}));
+            } else if (!event.repeat) {
+                document.querySelector('#chat-send')?.click();
+            }
+        }, true);
+        window.__kpmgChatEnterBound = true;
+    }
     let state;
     try {
         state = JSON.parse(sessionStorage.getItem('__KEY__') || '__DEFAULT__');
@@ -181,6 +203,12 @@ body, .gradio-container {
     background: var(--chat-blue) !important;
 }
 #chat-send:hover { background: var(--chat-blue-hover) !important; }
+.chat-keyboard-hint {
+    margin: 0;
+    color: var(--chat-muted);
+    font-size: 0.78rem;
+    text-align: center;
+}
 #chat-clear:focus-visible, #chat-send:focus-visible, #chat-message textarea:focus-visible {
     outline: 2px solid var(--chat-blue-hover) !important;
     outline-offset: 2px;
@@ -222,6 +250,8 @@ def build_app() -> gr.Blocks:
                                      elem_id="chat-message", scale=7)
                 send = gr.Button("Send", variant="primary", elem_id="chat-send",
                                  scale=1)
+            gr.HTML("<p class='chat-keyboard-hint'>Enter to send · "
+                    "Shift+Enter for a new line</p>")
         sources = gr.HTML("", elem_id="sources", visible=False)
         state = gr.Textbox(visible=False, label="Browser session data")
         pending_chat = gr.Chatbot(visible=False, buttons=[])
@@ -244,11 +274,12 @@ def build_app() -> gr.Blocks:
                                load_state, load_sources, load_status],
                       js=COMMIT_LOAD, queue=False)
 
-        event = send.click(send_turn, inputs=[message, state],
-                           outputs=[pending_chat, pending_state, pending_sources,
-                                    pending_status, pending_message],
-                           js=READ_SESSION, show_progress="minimal",
-                           trigger_mode="once", concurrency_limit=None)
+        event = gr.on(triggers=[send.click, message.submit], fn=send_turn,
+                      inputs=[message, state],
+                      outputs=[pending_chat, pending_state, pending_sources,
+                               pending_status, pending_message],
+                      js=READ_SESSION, show_progress="minimal",
+                      trigger_mode="once", concurrency_limit=None)
         event.then(fn=None, inputs=[pending_chat, pending_state, pending_sources,
                                     pending_status, pending_message],
                    outputs=[chat, state, sources, status, message,
