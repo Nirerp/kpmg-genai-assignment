@@ -3,10 +3,44 @@ import unittest
 
 import httpx
 
+from kpmg.medical_chat import ui as chat_ui
 from kpmg.medical_chat.ui import render_state, send_turn
 
 
 class MedicalUiTests(unittest.TestCase):
+    def test_submission_preview_shows_user_and_loading_before_api_call(self):
+        stage_turn = getattr(chat_ui, "stage_turn", None)
+        self.assertIsNotNone(stage_turn)
+        initial = json.loads(render_state("")[1])
+        initial["_request_token"] = "turn-preview"
+        preview, raw, cleared, pending_message = stage_turn(
+            "מה ההטבות?", json.dumps(initial, ensure_ascii=False))
+        self.assertEqual(preview[-2]["role"], "user")
+        self.assertIn("מה ההטבות?", preview[-2]["content"])
+        self.assertEqual(preview[-1]["role"], "assistant")
+        self.assertIn("chat-loading", preview[-1]["content"])
+        self.assertEqual(cleared, "")
+        self.assertEqual(pending_message, "מה ההטבות?")
+        self.assertEqual(json.loads(raw)["history"], [])
+        self.assertEqual(json.loads(raw)["_request_token"], "turn-preview")
+
+    def test_api_result_replaces_preview_without_duplicate_user_turn(self):
+        stage_turn = getattr(chat_ui, "stage_turn", None)
+        self.assertIsNotNone(stage_turn)
+        _, staged_raw, _, pending_message = stage_turn("Hello", "")
+        client = httpx.Client(transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json={
+                "phase": "collect", "reply": "Welcome", "profile": {},
+                "confirmed": False, "awaiting_confirmation": False,
+                "citations": [], "request_id": "req-preview",
+            })), base_url="http://test")
+        final_chat, final_raw, _, _, _ = send_turn(pending_message, staged_raw, client)
+        self.assertEqual([turn["role"] for turn in final_chat[-2:]],
+                         ["user", "assistant"])
+        self.assertIn("Welcome", final_chat[-1]["content"])
+        self.assertNotIn("chat-loading", str(final_chat))
+        self.assertEqual(len(json.loads(final_raw)["history"]), 2)
+
     def test_turn_sends_client_state_and_keeps_citations(self):
         seen = []
 
@@ -166,7 +200,7 @@ class MedicalUiTests(unittest.TestCase):
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", chat[0]["content"])
 
     def test_gradio_page_exposes_chat_without_server_side_state(self):
-        from medical_chat_app import build_app
+        from medical_chat_app import build_app, stage_send
 
         demo = build_app()
         names = {component.get("type") for component in demo.config["components"]}
@@ -183,9 +217,11 @@ class MedicalUiTests(unittest.TestCase):
                         if component["props"].get("elem_id") == "chat-message")
         send = next(component for component in demo.config["components"]
                     if component["props"].get("elem_id") == "chat-send")
-        send_dependency = next(event for event in demo.config["dependencies"]
-                               if event["id"] == send_events[0][0])
-        self.assertEqual(set(send_dependency["targets"]),
+        stage_id = next(event_id for event_id, event in demo.fns.items()
+                        if event.fn is stage_send)
+        stage_dependency = next(event for event in demo.config["dependencies"]
+                                if event["id"] == stage_id)
+        self.assertEqual(set(stage_dependency["targets"]),
                          {(send["id"], "click"), (composer["id"], "submit")})
         load_events = [event for event in demo.config["dependencies"]
                        if any(target[1] == "load" for target in event["targets"])]
@@ -194,11 +230,45 @@ class MedicalUiTests(unittest.TestCase):
         clear_event = next(event for event in demo.config["dependencies"]
                            if event["targets"][0][1] == "click" and
                            not event["backend_fn"] and not event["trigger_after"])
-        self.assertEqual(len(clear_event["outputs"]), 14)
+        self.assertEqual(len(clear_event["outputs"]), 17)
         commit_events = [event for event in demo.config["dependencies"]
                          if event["trigger_after"] is not None]
         self.assertEqual(sorted(len(event["outputs"]) for event in commit_events),
-                         [8, 10])
+                         [5, 8, 11])
+
+    def test_submit_stages_preview_without_queue_before_api_request(self):
+        from medical_chat_app import build_app, stage_send
+
+        demo = build_app()
+        stages = [(event_id, event) for event_id, event in demo.fns.items()
+                  if event.fn is stage_send]
+        self.assertEqual(len(stages), 1)
+        stage_id, _ = stages[0]
+        stage = next(event for event in demo.config["dependencies"]
+                     if event["id"] == stage_id)
+        self.assertFalse(stage["queue"])
+        chatbot = next(component for component in demo.config["components"]
+                       if component.get("type") == "chatbot" and
+                       component["props"]["visible"])
+        self.assertIn(chatbot["id"], stage["outputs"])
+        send = next(component for component in demo.config["components"]
+                    if component["props"].get("elem_id") == "chat-send")
+        self.assertIn(send["id"], stage["outputs"])
+        backend_id = next(event_id for event_id, event in demo.fns.items()
+                          if event.fn is send_turn)
+        backend = next(event for event in demo.config["dependencies"]
+                       if event["id"] == backend_id)
+        self.assertEqual(backend["trigger_after"], stage_id)
+        self.assertNotIn(chatbot["id"], backend["outputs"])
+
+    def test_staging_disables_send_until_request_finishes(self):
+        from medical_chat_app import stage_send
+
+        preview, raw, cleared, pending, button = stage_send("Hello", "")
+        self.assertEqual(pending, "Hello")
+        self.assertFalse(button["interactive"])
+        self.assertEqual(cleared, "")
+        self.assertEqual(preview[-1]["role"], "assistant")
 
     def test_chat_layout_fills_viewport_and_hides_old_sources_panel(self):
         from medical_chat_app import build_app

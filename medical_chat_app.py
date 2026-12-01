@@ -5,7 +5,7 @@ import os
 
 import gradio as gr
 
-from kpmg.medical_chat.ui import DEFAULT_STATE, render_state, send_turn
+from kpmg.medical_chat.ui import DEFAULT_STATE, render_state, send_turn, stage_turn
 
 
 STORAGE_KEY = "kpmg-medical-chat-session"
@@ -31,13 +31,14 @@ COMMIT_SESSION = f"""(chat, raw, sources, status, message) => {{
     const state = JSON.parse(raw);
     if (state._request_token !== sessionStorage.getItem('{STORAGE_KEY}-pending')) {{
         const skip = {{__type__: 'update'}};
-        return [skip, skip, skip, skip, skip, [], '', '', '', ''];
+        return [skip, skip, skip, skip, skip, skip, [], '', '', '', ''];
     }}
     sessionStorage.removeItem('{STORAGE_KEY}-pending');
     delete state._request_token;
     const clean = JSON.stringify(state);
     sessionStorage.setItem('{STORAGE_KEY}', clean);
-    return [chat, clean, sources, status, message, [], '', '', '', ''];
+    return [chat, clean, sources, status, message,
+            {{__type__: 'update', interactive: true}}, [], '', '', '', ''];
 }}"""
 LOAD_SESSION = """(raw) => {
     const composer = document.querySelector('#chat-message textarea');
@@ -94,8 +95,9 @@ COMMIT_LOAD = f"""(chat, raw, sources, status) => {{
 CLEAR_SESSION = f"""() => {{
     sessionStorage.removeItem('{STORAGE_KEY}-pending');
     sessionStorage.removeItem('{STORAGE_KEY}');
-    return [{DEFAULT_CHAT_JSON}, '', '', 'Collecting details', '', [], '', '', '', '',
-            [], '', '', ''];
+    return [{DEFAULT_CHAT_JSON}, '', '', 'Collecting details', '',
+            {{__type__: 'update', interactive: true}}, [], '', '', '', '',
+            [], '', '', '', '', ''];
 }}"""
 
 CSS = """
@@ -176,6 +178,19 @@ body, .gradio-container {
     white-space: pre-wrap;
     line-height: 1.6;
 }
+#chat-thread .chat-loading {
+    color: #fff;
+    font-weight: 700;
+    letter-spacing: 0.22em;
+    animation: chat-pulse 1.2s ease-in-out infinite;
+}
+@keyframes chat-pulse {
+    0%, 100% { opacity: 0.45; }
+    50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    #chat-thread .chat-loading { animation: none; }
+}
 #chat-thread .answer-sources ol { margin: 8px 0 0; padding-inline-start: 1.4rem; }
 #chat-thread .answer-sources li { margin: 0 0 8px; padding-inline-start: 4px; }
 #chat-thread .answer-sources strong { color: var(--chat-text); }
@@ -227,6 +242,12 @@ body, .gradio-container {
 """
 
 
+def stage_send(message: str, raw: str):
+    preview, request_state, cleared, pending_message = stage_turn(message, raw)
+    return (preview, request_state, cleared, pending_message,
+            gr.update(interactive=not bool(pending_message)))
+
+
 def build_app() -> gr.Blocks:
     with gr.Blocks(title="Medical services assistant", fill_height=True,
                    fill_width=True) as demo:
@@ -261,6 +282,8 @@ def build_app() -> gr.Blocks:
         pending_sources = gr.Textbox(visible=False)
         pending_status = gr.Textbox(visible=False)
         pending_message = gr.Textbox(visible=False)
+        staged_state = gr.Textbox(visible=False)
+        staged_message = gr.Textbox(visible=False)
         load_chat = gr.Chatbot(visible=False, buttons=[])
         load_state = gr.Textbox(visible=False)
         load_sources = gr.Textbox(visible=False)
@@ -276,23 +299,28 @@ def build_app() -> gr.Blocks:
                                load_state, load_sources, load_status],
                       js=COMMIT_LOAD, queue=False)
 
-        event = gr.on(triggers=[send.click, message.submit], fn=send_turn,
+        staged = gr.on(triggers=[send.click, message.submit], fn=stage_send,
                       inputs=[message, state],
-                      outputs=[pending_chat, pending_state, pending_sources,
-                               pending_status, pending_message],
-                      js=READ_SESSION, show_progress="minimal",
-                      trigger_mode="once", concurrency_limit=None)
+                      outputs=[chat, staged_state, message, staged_message, send],
+                      js=READ_SESSION, queue=False, trigger_mode="once")
+        event = staged.then(fn=send_turn,
+                            inputs=[staged_message, staged_state],
+                            outputs=[pending_chat, pending_state, pending_sources,
+                                     pending_status, pending_message],
+                            show_progress="hidden", trigger_mode="once",
+                            concurrency_limit=None)
         event.then(fn=None, inputs=[pending_chat, pending_state, pending_sources,
                                     pending_status, pending_message],
-                   outputs=[chat, state, sources, status, message,
+                   outputs=[chat, state, sources, status, message, send,
                             pending_chat, pending_state, pending_sources,
                             pending_status, pending_message],
                    js=COMMIT_SESSION, queue=False)
         clear.click(fn=None, inputs=[],
-                    outputs=[chat, state, sources, status, message,
+                    outputs=[chat, state, sources, status, message, send,
                              pending_chat, pending_state, pending_sources,
                              pending_status, pending_message, load_chat,
-                             load_state, load_sources, load_status],
+                             load_state, load_sources, load_status,
+                             staged_state, staged_message],
                     js=CLEAR_SESSION, queue=False)
     return demo
 
