@@ -25,10 +25,12 @@ global.sessionStorage = {getItem: key => store.get(key) || null,
 const raw = JSON.stringify({phase:'collect',profile:{},confirmed:false,
                             history:[],transcript:[{role:'assistant',content:'Welcome'}]});
 const output = stage('מה <b>ההטבות?</b>', raw,
-                     [{role:'assistant',content:'Welcome'}]);
+                     [{role:'assistant',content:[{text:'Welcome',type:'text'}]}]);
 if (output.length !== 5 || output[0].length !== 3 ||
-    !output[0][1].content.includes('&lt;b&gt;') ||
-    !output[0][2].content.includes('chat-loading') ||
+    !Array.isArray(output[0][1].content) ||
+    !output[0][1].content[0].text.includes('&lt;b&gt;') ||
+    !Array.isArray(output[0][2].content) ||
+    !output[0][2].content[0].text.includes('chat-loading') ||
     output[2] !== '' || output[3] !== 'מה <b>ההטבות?</b>' ||
     output[4].interactive !== false ||
     JSON.parse(output[1]).history.length !== 0 ||
@@ -36,6 +38,31 @@ if (output.length !== 5 || output[0].length !== 3 ||
         store.get('kpmg-medical-chat-session-pending')) process.exit(1);
 """
         result = subprocess.run(["node", "-e", script, stage],
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_browser_stage_recovers_from_stale_pending_request(self):
+        import medical_chat_app as app
+
+        if not shutil.which("node"):
+            self.skipTest("Node is needed to evaluate the browser-only callback")
+        script = """
+const stage = eval(process.argv[1]);
+const store = new Map([['kpmg-medical-chat-session-pending', 'abandoned']]);
+global.sessionStorage = {getItem: key => store.get(key) || null,
+                         setItem: (key, value) => store.set(key, value),
+                         removeItem: key => store.delete(key)};
+const output = stage('Can I get acupuncture?', '',
+                     [{role:'assistant',content:[{text:'Welcome',type:'text'}]}]);
+if (output[0].length !== 3 ||
+    !Array.isArray(output[0][1].content) ||
+    !output[0][1].content[0].text.includes('Can I get acupuncture?') ||
+    output[3] !== 'Can I get acupuncture?' ||
+    JSON.parse(output[1])._request_token === 'abandoned' ||
+    JSON.parse(output[1])._request_token !==
+        store.get('kpmg-medical-chat-session-pending')) process.exit(1);
+"""
+        result = subprocess.run(["node", "-e", script, app.STAGE_TURN],
                                 capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
 
