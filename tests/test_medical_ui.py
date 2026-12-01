@@ -1,4 +1,6 @@
 import json
+import shutil
+import subprocess
 import unittest
 
 import httpx
@@ -200,7 +202,7 @@ class MedicalUiTests(unittest.TestCase):
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", chat[0]["content"])
 
     def test_gradio_page_exposes_chat_without_server_side_state(self):
-        from medical_chat_app import build_app, stage_send
+        from medical_chat_app import build_app
 
         demo = build_app()
         names = {component.get("type") for component in demo.config["components"]}
@@ -218,7 +220,7 @@ class MedicalUiTests(unittest.TestCase):
         send = next(component for component in demo.config["components"]
                     if component["props"].get("elem_id") == "chat-send")
         stage_id = next(event_id for event_id, event in demo.fns.items()
-                        if event.fn is stage_send)
+                        if event.fn is chat_ui.stage_turn)
         stage_dependency = next(event for event in demo.config["dependencies"]
                                 if event["id"] == stage_id)
         self.assertEqual(set(stage_dependency["targets"]),
@@ -230,18 +232,18 @@ class MedicalUiTests(unittest.TestCase):
         clear_event = next(event for event in demo.config["dependencies"]
                            if event["targets"][0][1] == "click" and
                            not event["backend_fn"] and not event["trigger_after"])
-        self.assertEqual(len(clear_event["outputs"]), 17)
+        self.assertEqual(len(clear_event["outputs"]), 19)
         commit_events = [event for event in demo.config["dependencies"]
                          if event["trigger_after"] is not None]
         self.assertEqual(sorted(len(event["outputs"]) for event in commit_events),
-                         [5, 8, 11])
+                         [5, 7, 8, 11])
 
     def test_submit_stages_preview_without_queue_before_api_request(self):
-        from medical_chat_app import build_app, stage_send
+        from medical_chat_app import build_app
 
         demo = build_app()
         stages = [(event_id, event) for event_id, event in demo.fns.items()
-                  if event.fn is stage_send]
+                  if event.fn is chat_ui.stage_turn]
         self.assertEqual(len(stages), 1)
         stage_id, _ = stages[0]
         stage = next(event for event in demo.config["dependencies"]
@@ -250,25 +252,48 @@ class MedicalUiTests(unittest.TestCase):
         chatbot = next(component for component in demo.config["components"]
                        if component.get("type") == "chatbot" and
                        component["props"]["visible"])
-        self.assertIn(chatbot["id"], stage["outputs"])
+        self.assertNotIn(chatbot["id"], stage["outputs"])
         send = next(component for component in demo.config["components"]
                     if component["props"].get("elem_id") == "chat-send")
-        self.assertIn(send["id"], stage["outputs"])
+        preview = next(event for event in demo.config["dependencies"]
+                       if event["trigger_after"] == stage_id)
+        self.assertIn(chatbot["id"], preview["outputs"])
+        self.assertIn(send["id"], preview["outputs"])
         backend_id = next(event_id for event_id, event in demo.fns.items()
                           if event.fn is send_turn)
         backend = next(event for event in demo.config["dependencies"]
                        if event["id"] == backend_id)
-        self.assertEqual(backend["trigger_after"], stage_id)
+        self.assertEqual(backend["trigger_after"], preview["id"])
         self.assertNotIn(chatbot["id"], backend["outputs"])
 
-    def test_staging_disables_send_until_request_finishes(self):
-        from medical_chat_app import stage_send
+    def test_stale_preview_cannot_repaint_chat_after_new_chat(self):
+        import medical_chat_app as app
 
-        preview, raw, cleared, pending, button = stage_send("Hello", "")
-        self.assertEqual(pending, "Hello")
-        self.assertFalse(button["interactive"])
-        self.assertEqual(cleared, "")
-        self.assertEqual(preview[-1]["role"], "assistant")
+        commit_preview = getattr(app, "COMMIT_PREVIEW", None)
+        self.assertIsNotNone(commit_preview)
+        if not shutil.which("node"):
+            self.skipTest("Node is needed to evaluate the browser-only callback")
+        script = """
+const commit = eval(process.argv[1]);
+const store = new Map([['kpmg-medical-chat-session-pending', 'new-token']]);
+global.sessionStorage = {getItem: key => store.get(key) || null,
+                         removeItem: key => store.delete(key)};
+const stale = commit([{role:'user',content:'old'}],
+                     JSON.stringify({_request_token:'old-token'}), '', 'old');
+if (stale.length !== 7 || stale[0].__type__ !== 'update' ||
+    stale[2].__type__ !== 'update' || stale[3] !== '' ||
+    stale[4] !== '' || stale[5].length !== 0 || stale[6] !== '') process.exit(1);
+const current = commit([{role:'user',content:'current'}],
+                       JSON.stringify({_request_token:'new-token'}), '', 'current');
+if (current[0][0].content !== 'current' || current[2].interactive !== false ||
+    current[3] !== 'current') process.exit(2);
+const clear = eval(process.argv[2]);
+if (clear().length !== 19) process.exit(3);
+"""
+        result = subprocess.run(["node", "-e", script,
+                                 commit_preview, app.CLEAR_SESSION],
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_chat_layout_fills_viewport_and_hides_old_sources_panel(self):
         from medical_chat_app import build_app

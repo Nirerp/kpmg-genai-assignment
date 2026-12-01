@@ -40,6 +40,16 @@ COMMIT_SESSION = f"""(chat, raw, sources, status, message) => {{
     return [chat, clean, sources, status, message,
             {{__type__: 'update', interactive: true}}, [], '', '', '', ''];
 }}"""
+COMMIT_PREVIEW = f"""(preview, raw, cleared, pendingMessage) => {{
+    const state = JSON.parse(raw);
+    if (state._request_token !== sessionStorage.getItem('{STORAGE_KEY}-pending')) {{
+        const skip = {{__type__: 'update'}};
+        return [skip, skip, skip, '', '', [], ''];
+    }}
+    return [preview, cleared, {{__type__: 'update', interactive: false}},
+            pendingMessage, {{__type__: 'update'}}, {{__type__: 'update'}},
+            {{__type__: 'update'}}];
+}}"""
 LOAD_SESSION = """(raw) => {
     const composer = document.querySelector('#chat-message textarea');
     if (composer) composer.setAttribute('dir', 'auto');
@@ -97,7 +107,7 @@ CLEAR_SESSION = f"""() => {{
     sessionStorage.removeItem('{STORAGE_KEY}');
     return [{DEFAULT_CHAT_JSON}, '', '', 'Collecting details', '',
             {{__type__: 'update', interactive: true}}, [], '', '', '', '',
-            [], '', '', '', '', ''];
+            [], '', '', '', '', '', '', []];
 }}"""
 
 CSS = """
@@ -242,12 +252,6 @@ body, .gradio-container {
 """
 
 
-def stage_send(message: str, raw: str):
-    preview, request_state, cleared, pending_message = stage_turn(message, raw)
-    return (preview, request_state, cleared, pending_message,
-            gr.update(interactive=not bool(pending_message)))
-
-
 def build_app() -> gr.Blocks:
     with gr.Blocks(title="Medical services assistant", fill_height=True,
                    fill_width=True) as demo:
@@ -284,6 +288,8 @@ def build_app() -> gr.Blocks:
         pending_message = gr.Textbox(visible=False)
         staged_state = gr.Textbox(visible=False)
         staged_message = gr.Textbox(visible=False)
+        staged_cleared = gr.Textbox(visible=False)
+        staged_chat = gr.Chatbot(visible=False, buttons=[])
         load_chat = gr.Chatbot(visible=False, buttons=[])
         load_state = gr.Textbox(visible=False)
         load_sources = gr.Textbox(visible=False)
@@ -299,11 +305,18 @@ def build_app() -> gr.Blocks:
                                load_state, load_sources, load_status],
                       js=COMMIT_LOAD, queue=False)
 
-        staged = gr.on(triggers=[send.click, message.submit], fn=stage_send,
+        staged = gr.on(triggers=[send.click, message.submit], fn=stage_turn,
                       inputs=[message, state],
-                      outputs=[chat, staged_state, message, staged_message, send],
+                      outputs=[staged_chat, staged_state, staged_cleared,
+                               staged_message],
                       js=READ_SESSION, queue=False, trigger_mode="once")
-        event = staged.then(fn=send_turn,
+        previewed = staged.then(fn=None,
+                                inputs=[staged_chat, staged_state, staged_cleared,
+                                        staged_message],
+                                outputs=[chat, message, send, staged_message,
+                                         staged_state, staged_chat, staged_cleared],
+                                js=COMMIT_PREVIEW, queue=False)
+        event = previewed.then(fn=send_turn,
                             inputs=[staged_message, staged_state],
                             outputs=[pending_chat, pending_state, pending_sources,
                                      pending_status, pending_message],
@@ -320,7 +333,8 @@ def build_app() -> gr.Blocks:
                              pending_chat, pending_state, pending_sources,
                              pending_status, pending_message, load_chat,
                              load_state, load_sources, load_status,
-                             staged_state, staged_message],
+                             staged_state, staged_message, staged_cleared,
+                             staged_chat],
                     js=CLEAR_SESSION, queue=False)
     return demo
 
