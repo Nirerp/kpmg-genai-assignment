@@ -203,6 +203,30 @@ class ChatService:
                         json.JSONDecodeError) as error:
                     raise GroundingError("Invalid claim verification") from error
                 if supported is not True:
+                    if len(numbered) == 1:
+                        source_id = next(iter(numbered))
+                        record = by_id[source_id]
+                        service_name = record.service.split("(", 1)[0].strip()
+                        top_benefit = next((hit.record.source_id for hit in hits
+                                            if hit.record.kind == "benefit"), "")
+                        if service_name and (service_name in question or
+                                             source_id == top_benefit):
+                            logger.warning("verification_source_fallback", extra={
+                                "event": "verification_source_fallback", "phase": phase,
+                                "request_id": request_id_var.get(), "trace_id": trace_id(),
+                                "source_ids": [source_id],
+                            })
+                            prefix = ("המקור שסופק מציין לגבי " if any(
+                                "\u0590" <= char <= "\u05ff" for char in question
+                            ) else "The supplied source lists for ")
+                            citation = {
+                                "source_id": source_id, "source_file": record.source_file,
+                                "source_row": record.source_row, "service": record.service,
+                                "hmo": record.hmo, "tier": record.tier,
+                                "excerpt": record.benefit,
+                            }
+                            return (f"{prefix}{record.service} ({record.hmo}, "
+                                    f"{record.tier}): {record.benefit} [1]"), [citation]
                     raise GroundingError("Claim verification failed")
             citations = []
             for source_id in numbered:

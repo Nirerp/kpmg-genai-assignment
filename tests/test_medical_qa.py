@@ -113,9 +113,29 @@ class MedicalQATests(unittest.TestCase):
                          502)
         self.assertEqual(self.request(FakeCompletions(text="90% discount yearly.")).status_code,
                          502)
-        self.assertEqual(self.request(FakeCompletions(
-            text="70% discount, with no annual limit.", supported=False)).status_code,
-            502)
+        rejected = self.request(FakeCompletions(
+            text="70% discount, with no annual limit.", supported=False))
+        self.assertEqual(rejected.status_code, 200)
+        self.assertNotIn("no annual limit", rejected.json()["reply"])
+        self.assertIn("70% הנחה, עד 20 טיפולים בשנה", rejected.json()["reply"])
+        self.assertEqual(rejected.json()["citations"][0]["source_id"], EXPECTED)
+
+    def test_verifier_false_uses_exact_source_for_named_service(self):
+        rejected = self.request(FakeCompletions(
+            text="חברי מכבי זהב זכאים ל-70% הנחה על דיקור סיני עד 20 טיפולים בשנה.",
+            supported=False), message="מה ההטבות שיש לי בדיקור סיני?")
+        self.assertEqual(rejected.status_code, 200)
+        self.assertIn("70% הנחה, עד 20 טיפולים בשנה", rejected.json()["reply"])
+        self.assertIn("[1]", rejected.json()["reply"])
+        self.assertEqual(rejected.json()["citations"][0]["source_file"],
+                         "alternative_services.html")
+
+    def test_english_question_uses_source_fallback_if_verifier_rejects(self):
+        rejected = self.request(FakeCompletions(supported=False),
+                                message="What acupuncture benefits do I have?")
+        self.assertEqual(rejected.status_code, 200)
+        self.assertIn("70% הנחה, עד 20 טיפולים בשנה", rejected.json()["reply"])
+        self.assertEqual(rejected.json()["citations"][0]["source_id"], EXPECTED)
 
     def test_confirmed_profile_requires_all_valid_fields(self):
         incomplete = TestClient(api.app).post("/v1/medical-chat/turn", json={
