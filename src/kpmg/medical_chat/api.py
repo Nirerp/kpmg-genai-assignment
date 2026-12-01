@@ -12,6 +12,7 @@ from uuid import uuid4
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from dotenv import load_dotenv
 from opentelemetry.trace.status import Status, StatusCode
 from openai import APIError
 from pydantic import BaseModel, Field
@@ -114,6 +115,7 @@ def health() -> dict[str, str]:
 
 @app.get("/ready")
 def ready() -> dict[str, str]:
+    load_dotenv(ROOT / ".env")
     try:
         with closing(open_index(
             ROOT / "data/phase_2",

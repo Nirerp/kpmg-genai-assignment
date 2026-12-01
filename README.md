@@ -1,6 +1,10 @@
-# Form 283 extraction
+# KPMG GenAI assignment
 
-Upload a completed Israeli National Insurance Form 283 and get the JSON fields requested in the KPMG assignment. The form can be filled in Hebrew or English.
+This repository contains two small services: Form 283 field extraction and a medical-services chatbot. Both accept Hebrew or English input and use the supplied Azure deployments through the official Python SDKs.
+
+## Part 1: Form 283 extraction
+
+Upload a completed Israeli National Insurance Form 283 and get the requested JSON fields. The form can be filled in Hebrew or English.
 
 The app has two processes: a FastAPI service that reads the form, and a Streamlit page that uploads it and shows the result. Azure Document Intelligence reads the text and layout with `prebuilt-layout`; Azure OpenAI maps that output to the requested fields. The service uses the official Python SDKs directly, without an LLM framework or a custom-trained Document Intelligence model.
 
@@ -104,6 +108,43 @@ The generated forms are fictional, typed English entries on the Hebrew-labeled t
 - **Azure or extraction failure (HTTP 502):** The API could not finish extraction. The UI hides internal error details; check the Azure settings and service availability.
 - **Missing Azure settings (HTTP 503):** Check the API process's `.env` values. The health endpoint can still respond even when these settings are missing.
 
+## Part 2: Medical-services chat
+
+The chatbot answers questions about services from the six HTML files in `data/phase_2/`. It first gathers and confirms the user's name, Israeli ID, gender, age, health fund, card number, and membership tier in conversation. The questions are chosen by GPT-4o Mini; the UI has no fixed questionnaire. After confirmation, the Q&A phase uses GPT-4o and cites the source records used for each answer.
+
+Add these deployment names to the same local `.env` file. The defaults shown here work when the Azure deployments have these names:
+
+```dotenv
+AZURE_OPENAI_CHAT_DEPLOYMENT=gpt-4o
+AZURE_OPENAI_EMBEDDING_DEPLOYMENT=text-embedding-ada-002
+```
+
+The collection deployment is currently named `gpt-4o-mini`. The Azure endpoint, key, and API version from Part 1 are also required. Do not commit `.env`.
+
+Build the search index once, then start the separate chat stack:
+
+```bash
+make setup
+make chat-index
+make chat-start
+```
+
+Open the Gradio URL printed by `make chat-start` (normally `http://127.0.0.1:7860`). The chat API normally listens on port 8001. `make chat-status` shows both URLs; `make chat-stop` stops only the chat processes; `make chat-restart` restarts them. To choose other ports, pass `CHAT_API_PORT=8011 CHAT_UI_PORT=7861` to `make chat-start`. Part 1's `make start` and `make stop` remain separate.
+
+The index is a local, ignored SQLite file at `.run/chat-index.sqlite`. It holds FTS5 keyword entries, source metadata, and ADA 002 vectors for individual benefit records. Re-run `make chat-index` after editing the HTML files or changing the embedding deployment; the API rejects a stale index. `GET http://127.0.0.1:8001/ready` checks the index, while `/health` checks only the process. The indexed source text stays on disk; the application does not need Qdrant or an orchestration framework.
+
+For a question, retrieval filters records by health fund and tier, combines phrase/keyword/BM25 results with vector similarity, and ranks them with reciprocal rank fusion. GPT-4o returns claims with source IDs and exact evidence quotes using a strict JSON schema. The service checks those IDs and quotes against retrieved records and asks the model to verify that the claims are supported. Answers show `[1]`-style citations and source excerpts. If evidence is insufficient, the chatbot says so. These checks reduce unsupported answers but cannot prove every medical or insurance claim correct; compare important answers with the original HTML source.
+
+The API has no user session store. Gradio keeps the profile, conversation, and latest citations in the current tab's `sessionStorage` and sends the needed state with each turn. **Clear this session** removes that browser data. Intake history is kept in the browser transcript but not forwarded as Q&A context after confirmation. Separate browser tabs can talk to the API concurrently.
+
+### Validation and errors
+
+The profile gate requires a nine-digit Israeli ID with a valid checksum, age 0–120, a nine-digit HMO card number, and one of the three supported health funds and tiers. Invalid or incomplete details stay in the collection phase for correction. A direct Q&A call without a confirmed valid profile gets HTTP 409. Invalid request bodies get HTTP 422. Azure or grounding failures get HTTP 502; a missing or stale index gets HTTP 503. The UI shows an actionable message and the request ID when a turn fails, without discarding the current conversation.
+
+`make chat-logs` tails `.run/chat-api.log` and `.run/chat-ui.log`. Chat API events are JSON lines with a timestamp, level, event, request ID, trace ID, phase, status, duration, and retrieval/model counts where relevant. OpenTelemetry spans are written as JSON records with trace and parent span IDs. Logs omit names, ID/card numbers, question text, and full answers. The request ID in a UI error can be used to find its API log and trace. The log files and index remain local under ignored `.run/`.
+
+To compare retrieval methods on seven reviewed Hebrew/English examples, run `uv run python -m scripts.evaluate_chat_retrieval` after building the index. This reports hit@3 for exact, BM25, vector, and hybrid retrieval; it does not measure final answer accuracy.
+
 ## Project layout
 
 ```text
@@ -114,6 +155,9 @@ The generated forms are fictional, typed English entries on the Hebrew-labeled t
 │   └── kpmg-logo.svg              Local logo
 ├── scripts/
 │   ├── dev_server.py               Start and stop local services
+│   ├── chat_server.py              Start and stop the chat stack
+│   ├── build_chat_index.py         Create SQLite search index
+│   ├── evaluate_chat_retrieval.py  Compare retrieval methods
 │   ├── generate_english_forms.py  Make synthetic English-filled PDFs
 │   └── evaluate_english_forms.py  Compare their results with references
 ├── src/kpmg/
@@ -124,6 +168,16 @@ The generated forms are fictional, typed English entries on the Hebrew-labeled t
 │   │   ├── fields.py               Azure OpenAI call and validation helpers
 │   │   ├── field_aliases.json      Hebrew-to-English label hints
 │   │   └── output_template.json    Required JSON shape
+│   ├── medical_chat/
+│   │   ├── api.py                  Stateless FastAPI chat endpoint
+│   │   ├── kb.py                   HTML source parser
+│   │   ├── index.py                SQLite keyword/vector index
+│   │   ├── retrieval.py            Scoped hybrid search
+│   │   ├── collection.py           LLM-led profile collection
+│   │   ├── profile.py              Profile validation
+│   │   ├── qa.py                   Grounded, cited answers
+│   │   ├── telemetry.py            JSON logs and traces
+│   │   └── ui.py                   Gradio's HTTP/state adapter
 │   └── ui/
 │       └── api_client.py           Streamlit's HTTP client
 ├── tests/                           API, field, UI, and synthetic-form tests
@@ -137,11 +191,12 @@ The generated forms are fictional, typed English entries on the Hebrew-labeled t
 ├── prototypes/
 │   └── streamlit_direct.py          Earlier direct-to-Azure prototype
 ├── streamlit_app.py                 Streamlit entry point
+├── medical_chat_app.py              Gradio chat entry point
 ├── Makefile                         Local setup, run, and test commands
 ├── pyproject.toml
 └── uv.lock
 ```
 
-The phase 1 files support the extraction service and English-form evaluation. The six phase 2 HTML files are source material for the planned medical-services chatbot; the current app does not load them. Selected files under `data/` are committed so reviewers can inspect the examples. Git still ignores any new files there, including `data/phase_1/output/`; add new examples deliberately. The submitted app uses `streamlit_app.py`; the prototype is kept for reference.
+The phase 1 files support the extraction service and English-form evaluation. The six phase 2 HTML files feed the medical chatbot index. Selected files under `data/` are committed so reviewers can inspect the examples. Git still ignores any new files there, including `data/phase_1/output/`; add new examples deliberately. The prototype is kept for reference.
 
 Run the tests with `uv run --all-extras python -m unittest discover -s tests -v`.

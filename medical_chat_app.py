@@ -1,5 +1,7 @@
 """Gradio client for the stateless medical-services chat API."""
 
+import os
+
 import gradio as gr
 
 from kpmg.medical_chat.ui import render_state, send_turn
@@ -138,5 +140,6 @@ def build_app() -> gr.Blocks:
 
 
 if __name__ == "__main__":
-    build_app().launch(server_name="127.0.0.1", server_port=7860, css=CSS,
+    build_app().launch(server_name="127.0.0.1",
+                       server_port=int(os.getenv("MEDICAL_CHAT_UI_PORT", "7860")), css=CSS,
                        theme=gr.themes.Base(primary_hue="blue", neutral_hue="slate"))
