@@ -9,7 +9,7 @@ import re
 from dotenv import load_dotenv
 from openai import APIError, AsyncAzureOpenAI
 
-from .index import open_index
+from .index import index_path, open_index
 from .retrieval import search
 from .telemetry import logger, request_id_var, trace_id, tracer
 
@@ -56,7 +56,7 @@ class ChatService:
     def from_environment(cls, root: Path) -> "ChatService":
         load_dotenv(root / ".env")
         return cls(None, root / "data/phase_2",
-                   Path(os.getenv("CHAT_INDEX_PATH", root / ".run/chat-index.sqlite")),
+                   index_path(root),
                    os.getenv("AZURE_OPENAI_EMBEDDING_DEPLOYMENT", "text-embedding-ada-002"),
                    os.getenv("AZURE_OPENAI_CHAT_DEPLOYMENT", "gpt-4o"))
 
@@ -76,6 +76,7 @@ class ChatService:
 
     async def answer(self, question: str, hmo: str, tier: str | None,
                      history: list[dict]) -> tuple[str, list[dict]]:
+        """Retrieve eligible records and return verified claims with numbered citations."""
         azure = self._client()
         phase = "collect" if tier is None else "qa"
         vector = None

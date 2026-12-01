@@ -6,7 +6,6 @@ Generated PDFs, references, and results are written under data/phase_1/synthetic
 
 import json
 import os
-from pathlib import Path
 
 from kpmg.form_extraction.fields import validate_output
 from kpmg.ui.api_client import extract_document

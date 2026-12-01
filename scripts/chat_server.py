@@ -4,7 +4,7 @@ import json
 import os
 import sys
 
-from dev_server import (ROOT, RUN_DIR, _managed, _port, _port_in_use,
+from dev_server import (RUN_DIR, _managed, _port, _port_in_use,
                         _spawn, _stop_service, _wait_for)
 
 

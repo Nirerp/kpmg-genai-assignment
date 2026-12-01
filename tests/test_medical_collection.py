@@ -19,7 +19,8 @@ class FakeCompletions:
     def __init__(self, profile=PROFILE, ask_confirmation=True, user_confirmed=False,
                  reply="Please confirm these details.", next_field="", repaired_profile=None,
                  public_contact_question="", contact_hmo="", service_question=False,
-                 polished_reply="אנא אשרי אם הפרטים נכונים."):
+                 review_approved=False, polished_reply="אנא אשרי אם הפרטים נכונים."):
+        self.review_approved = review_approved
         self.profile = profile
         self.ask_confirmation = ask_confirmation
         self.user_confirmed = user_confirmed
@@ -38,7 +39,10 @@ class FakeCompletions:
     async def create(self, **kwargs):
         self.models.append(kwargs["model"])
         schema = kwargs["response_format"]["json_schema"]["name"]
-        if schema == "collection_reply_polish":
+        if schema == "profile_confirmation":
+            payload = {"approved": self.review_approved, "reply": (
+                "How can I help?" if self.review_approved else "אפשר לאשר או לתקן את הפרטים?")}
+        elif schema == "collection_reply_polish":
             self.polish_called = True
             payload = {"reply": self.polished_reply}
         elif schema == "collection_contact_followup":
@@ -154,7 +158,7 @@ class MedicalCollectionTests(unittest.TestCase):
             with self.subTest(reply=reply):
                 completions = FakeCompletions(
                     reply=reply,
-                    polished_reply=("Please confirm the details." if message.startswith("My")
+                    review_approved=False, polished_reply=("Please confirm the details." if message.startswith("My")
                                     else "אנא אשרי אם הפרטים נכונים."))
                 azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))
                 result = asyncio.run(collect_turn(azure, message, {}, [], False))
@@ -162,7 +166,7 @@ class MedicalCollectionTests(unittest.TestCase):
                 self.assertEqual(result.reply, completions.polished_reply)
 
     def test_complete_profile_still_needs_a_separate_confirmation_turn(self):
-        completions = FakeCompletions(user_confirmed=True)
+        completions = FakeCompletions(user_confirmed=True, review_approved=True)
         azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))
         result = asyncio.run(collect_turn(azure, "Here are my details", {}, [], False))
         self.assertEqual(result.phase, "collect")
@@ -220,12 +224,18 @@ class MedicalCollectionTests(unittest.TestCase):
         self.assertEqual(result.public_contact_question, "")
         self.assertNotIn("עודכנו", result.reply)
 
+    def test_conflicting_confirmation_verdicts_cannot_open_qa(self):
+        completions = FakeCompletions(profile=PROFILE, user_confirmed=False, review_approved=True)
+        azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+        with self.assertRaises(CollectionError):
+            asyncio.run(collect_turn(azure, "I confirm provided my tier is Silver", PROFILE, [], True))
+
     def test_common_explicit_confirmation_phrases(self):
-        for message in ("כן, הכל נכון", "מאשר את הפרטים", "Yes, everything is correct"):
+        for message in ("כן, הכל נכון", "מאשר את הפרטים", "Every detail in that summary checks out"):
             with self.subTest(message=message):
                 completions = FakeCompletions(profile=PROFILE, user_confirmed=True,
                                               ask_confirmation=False,
-                                              reply="Your profile is confirmed.")
+                                              reply="Your profile is confirmed.", review_approved=True)
                 azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))
                 result = asyncio.run(collect_turn(azure, message, PROFILE, [], True))
                 self.assertTrue(result.confirmed)

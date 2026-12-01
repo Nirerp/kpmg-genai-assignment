@@ -7,7 +7,7 @@ from contextlib import closing
 from dotenv import load_dotenv
 from openai import AzureOpenAI
 
-from kpmg.medical_chat.index import open_index
+from kpmg.medical_chat.index import index_path, open_index
 from kpmg.medical_chat.retrieval import search
 
 
@@ -38,7 +38,7 @@ def main() -> None:
         api_version=os.environ["AZURE_OPENAI_API_VERSION"],
     )
     totals = {mode: 0 for mode in ("exact", "bm25", "vector", "hybrid")}
-    with closing(open_index(ROOT / "data/phase_2", ROOT / ".run/chat-index.sqlite",
+    with closing(open_index(ROOT / "data/phase_2", index_path(ROOT),
                             deployment)) as db:
         for question, hmo, tier, expected in CASES:
             results = {mode: [hit.record.source_id for hit in

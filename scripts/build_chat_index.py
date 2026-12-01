@@ -6,7 +6,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 from openai import AzureOpenAI
 
-from kpmg.medical_chat.index import build_index
+from kpmg.medical_chat.index import build_index, index_path
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,9 +25,9 @@ def main() -> None:
         response = client.embeddings.create(model=deployment, input=texts)
         return [item.embedding for item in sorted(response.data, key=lambda item: item.index)]
 
-    count = build_index(ROOT / "data/phase_2", ROOT / ".run/chat-index.sqlite",
+    count = build_index(ROOT / "data/phase_2", index_path(ROOT),
                         embed, deployment)
-    print(f"Indexed {count} source records at .run/chat-index.sqlite")
+    print(f"Indexed {count} source records at {index_path(ROOT)}")
 
 
 if __name__ == "__main__":

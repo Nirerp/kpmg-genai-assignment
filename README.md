@@ -74,7 +74,7 @@ The two included English-filled examples are fictional, typed values on the Hebr
 
 ## Part 2 — Medical-services assistant
 
-The Gradio chat collects a user's name, ID, gender, age, health fund, card number, and membership tier conversationally. Users can send everything in one message or answer over several turns. GPT-4o Mini extracts details and chooses follow-up questions; deterministic checks enforce ID, age, card-number, HMO, and tier validity. The user reviews a summary and explicitly confirms it before benefit Q&A begins. The UI is a chat, not a form or fixed questionnaire.
+The Gradio chat collects a user's name, ID, gender, age, health fund, card number, and membership tier conversationally. Users can send everything in one message or answer over several turns. GPT-4o Mini extracts details and chooses follow-up questions; deterministic checks enforce ID, age, card-number, HMO, and tier validity. The user reviews a summary and explicitly confirms it before benefit Q&A begins. GPT-4o Mini interprets the confirmation in the user’s own words. Changing a profile field requires a fresh review.
 
 > **Screenshot slot — Part 2:** Add `assets/phase-2-cited-answer.png`, showing a Gradio answer in Hebrew with inline `[1]` references and the numbered source list visible. Use a fictional profile. Replace this note with `![Part 2: cited medical-services answer](assets/phase-2-cited-answer.png)`.
 
@@ -87,7 +87,7 @@ make chat-index
 make chat-start
 ```
 
-Open **http://127.0.0.1:7860**. The chat API runs at **http://127.0.0.1:8001**. Press Enter or click **Send** to submit; Shift+Enter adds a line. `make chat-status`, `make chat-stop`, `make chat-restart`, and `make chat-logs` manage this stack. Rebuild the index after changing the HTML files or the ADA 002 deployment. The index and JSON logs stay under ignored `.run/`.
+Open **http://127.0.0.1:7860**. The chat API runs at **http://127.0.0.1:8001**. Press Enter or click **Send** to submit; Shift+Enter adds a line. `make chat-status`, `make chat-stop`, `make chat-restart`, and `make chat-logs` manage this stack. Rebuild the index after changing the HTML files or the ADA 002 deployment. The default index is `.run/chat-index.sqlite`. To choose another location, set `CHAT_INDEX_PATH` in `.env` before building the index and starting the API. Relative paths resolve from the repository root.
 
 ### How answers are sourced
 

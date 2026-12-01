@@ -39,6 +39,7 @@ def _cosine(left: list[float], right: bytes) -> float:
 def search(db: sqlite3.Connection, question: str, hmo: str, tier: str | None,
            query_vector: list[float] | None, *, mode: str = "hybrid",
            limit: int = 8) -> list[SearchHit]:
+    """Rank eligible benefits and public contacts within the requested health fund."""
     if hmo not in HMOS or (tier is not None and tier not in TIERS) or not question.strip():
         raise ValueError("Question and HMO are required; tier must be valid when supplied")
     if mode not in ("exact", "bm25", "vector", "hybrid") or not 1 <= limit <= 30:
