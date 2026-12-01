@@ -44,15 +44,14 @@ def _explicit_confirmation(message: str) -> bool:
 
 
 def _reply_needs_polish(reply: str, message: str, profile: dict) -> bool:
-    without_negated_storage = re.sub(
-        r"(?:\b(?:not|never|haven't|hasn't|didn't)\s+(?:been\s+)?"
-        r"(?:saved|stored|updated)\b|"
-        r"לא\s+(?:אופסנ\S*|אוחסנ\S*|נשמר\S*|שמרתי|שמרנו|"
-        r"עודכנ\S*|עדכנ\S*))",
-        "", reply, flags=re.I,
+    storage_verbs = re.finditer(
+        r"\b(?:saved|stored|updated)\b|אופסנ|אוחסנ|נשמר|שמרתי|שמרנו|עודכנ|עדכנתי|עדכנו",
+        reply, re.I,
     )
-    if re.search(r"\b(?:saved|stored|updated)\b|אופסנ|אוחסנ|נשמר|שמרתי|שמרנו|עודכנ|עדכנתי|עדכנו", without_negated_storage, re.I):
-        return True
+    for verb in storage_verbs:
+        clause = re.split(r"[.!?;:,،\n]", reply[:verb.start()])[-1]
+        if not re.search(r"\b(?:not|never|\w+n't)\b|(?<!\w)לא(?!\w)", clause, re.I):
+            return True
     if not any("\u0590" <= char <= "\u05ff" for char in message):
         return False
     without_profile_values = reply
