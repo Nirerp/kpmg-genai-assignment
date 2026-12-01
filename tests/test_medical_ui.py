@@ -131,9 +131,41 @@ if (output.length !== 5 || output[0].length !== 3 ||
             lambda request: httpx.Response(503, json={"detail": "Unavailable"},
                                            headers={"X-Request-ID": "err-42"})),
             base_url="http://test")
-        _, raw, _, status, _ = send_turn("Hello", "", client)
-        self.assertEqual(json.loads(raw)["history"], [])
+        chat, raw, _, status, retry_message = send_turn("Hello", "", client)
+        state = json.loads(raw)
+        self.assertEqual(state["history"], [])
+        self.assertEqual(state["transcript"][-2]["content"], "Hello")
+        self.assertTrue(state["transcript"][-1]["failed"])
+        self.assertEqual(chat[-2]["role"], "user")
+        self.assertIn("Hello", chat[-2]["content"])
+        self.assertEqual(chat[-1]["role"], "assistant")
+        self.assertIn("could not complete", chat[-1]["content"])
+        self.assertEqual(retry_message, "Hello")
         self.assertIn("err-42", status)
+
+    def test_successful_retry_replaces_failed_turn_without_duplicate_question(self):
+        responses = iter([
+            httpx.Response(503, json={"detail": "Unavailable"}),
+            httpx.Response(200, json={
+                "phase": "collect", "reply": "Please continue.", "profile": {},
+                "confirmed": False, "awaiting_confirmation": False,
+                "citations": [], "request_id": "req-1",
+            }),
+        ])
+        client = httpx.Client(transport=httpx.MockTransport(
+            lambda request: next(responses)), base_url="http://test")
+        _, failed_raw, _, _, _ = send_turn("Hello", "", client)
+        self.assertTrue(json.loads(failed_raw)["transcript"][-1]["failed"])
+        chat, retried_raw, _, _, _ = send_turn("Hello", failed_raw, client)
+        state = json.loads(retried_raw)
+        self.assertEqual([turn["content"] for turn in state["transcript"]
+                          if turn["role"] == "user"], ["Hello"])
+        self.assertFalse(any(turn.get("failed") for turn in state["transcript"]))
+        self.assertIn("Please continue.", chat[-1]["content"])
+        self.assertEqual(state["history"][-2:], [
+            {"role": "user", "content": "Hello"},
+            {"role": "assistant", "content": "Please continue."},
+        ])
 
     def test_render_state_rejects_corrupt_browser_data(self):
         chat, _, _, status = render_state("not-json")

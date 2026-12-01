@@ -141,7 +141,7 @@ async def _answer_with_errors(service: ChatService, question: str, hmo: str,
         logger.error("grounding_failed", extra={
             "event": "grounding_failed", "phase": phase,
             "request_id": request_id_var.get(), "trace_id": trace_id(),
-            "error_type": type(error).__name__,
+            "error_type": type(error).__name__, "reason": str(error),
         })
         raise HTTPException(status_code=502, detail="Could not verify answer sources") from error
     except (APIError, TimeoutError) as error:

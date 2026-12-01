@@ -28,12 +28,13 @@ class FakeEmbeddings:
 class FakeCompletions:
     def __init__(self, source_id=EXPECTED, text="70% discount, up to 20 visits yearly.",
                  quote="70% הנחה, עד 20 טיפולים בשנה", supported=True,
-                 require_context=False):
+                 require_context=False, claims=None):
         self.source_id = source_id
         self.text = text
         self.quote = quote
         self.supported = supported
         self.require_context = require_context
+        self.claims = claims
         self.called = False
         self.verification_calls = 0
 
@@ -51,9 +52,10 @@ class FakeCompletions:
             content = json.dumps({"supported": verdict and
                                   (not self.require_context or has_context)})
         else:
-            content = json.dumps({"claims": [{"text": self.text,
-                                              "source_ids": [self.source_id],
-                                              "evidence_quote": self.quote}],
+            content = json.dumps({"claims": self.claims if self.claims is not None else
+                                  [{"text": self.text,
+                                    "source_ids": [self.source_id],
+                                    "evidence_quote": self.quote}],
                                   "fallback": ""})
         return SimpleNamespace(
             choices=[SimpleNamespace(message=SimpleNamespace(content=content))],
@@ -100,6 +102,25 @@ class MedicalQATests(unittest.TestCase):
                          "70% הנחה, עד 20 טיפולים בשנה")
         self.assertNotIn("70% הנחה, עד 20 טיפולים בשנה", body["reply"])
         self.assertEqual(body["request_id"], result.headers["x-request-id"])
+
+    def test_broad_complementary_medicine_question_can_cite_six_services(self):
+        benefits = [
+            ("r1", "דיקור סיני", "70% הנחה, עד 20 טיפולים בשנה"),
+            ("r2", "שיאצו", "65% הנחה, עד 15 טיפולים בשנה"),
+            ("r3", "רפלקסולוגיה", "60% הנחה, עד 12 טיפולים בשנה"),
+            ("r4", "נטורופתיה", "70% הנחה, עד 16 טיפולים בשנה"),
+            ("r5", "הומאופתיה", "65% הנחה, עד 12 טיפולים בשנה"),
+            ("r6", "כירופרקטיקה", "75% הנחה, עד 18 טיפולים בשנה"),
+        ]
+        claims = [{"text": f"{service}: {benefit}",
+                   "source_ids": [f"alternative_services:{row}:maccabi:gold"],
+                   "evidence_quote": benefit}
+                  for row, service, benefit in benefits]
+        result = self.request(FakeCompletions(claims=claims),
+                              message="אילו הטבות יש לי ברפואה משלימה?")
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(len(result.json()["citations"]), 6)
+        self.assertIn("כירופרקטיקה", result.json()["reply"])
 
     def test_verifier_sees_service_hmo_and_tier_besides_benefit_quote(self):
         result = self.request(FakeCompletions(

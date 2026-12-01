@@ -117,6 +117,7 @@ class ChatService:
             "claims, each with exactly one supporting source_id and an evidence_quote "
             "copied exactly from that source's benefit text. Do not invent or alter "
             "amounts or conditions. Split multi-source answers into separate claims. "
+            "Include at most one claim per evidence record and no more than eight claims. "
             "Use an empty claims array if the evidence does not support an answer."
         )
         messages = [{"role": "system", "content": prompt}]
@@ -143,7 +144,7 @@ class ChatService:
         try:
             payload = json.loads(response.choices[0].message.content or "")
             claims = payload["claims"]
-            if not isinstance(claims, list) or len(claims) > 5:
+            if not isinstance(claims, list) or len(claims) > len(hits):
                 raise GroundingError("Invalid number of claims")
             by_id = {hit.record.source_id: hit.record for hit in hits}
             numbered: dict[str, int] = {}

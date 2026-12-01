@@ -42,11 +42,13 @@ class MedicalApiFoundationTests(unittest.TestCase):
         record.request_id = "abc"
         record.trace_id = "def"
         record.error_type = "TimeoutError"
+        record.reason = "Invalid number of claims"
         value = json.loads(JsonFormatter().format(record))
         self.assertEqual(value["level"], "ERROR")
         self.assertEqual(value["event"], "request_failed")
         self.assertEqual(value["service"], "medical-chat")
         self.assertEqual(value["request_id"], "abc")
+        self.assertEqual(value["reason"], "Invalid number of claims")
         self.assertNotIn("history", value)
 
     def test_invalid_request_emits_structured_warning_without_payload(self):
