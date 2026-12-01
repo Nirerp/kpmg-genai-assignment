@@ -1,3 +1,4 @@
+import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -140,6 +141,24 @@ class MedicalQATests(unittest.TestCase):
             api.app.dependency_overrides.clear()
         self.assertEqual(result.status_code, 200)
         self.assertEqual(result.json()["excerpt"], "70% הנחה, עד 20 טיפולים בשנה")
+
+    def test_public_phone_answer_uses_cited_general_number_without_service_extension(self):
+        completions = FakeCompletions(
+            source_id="communication_clinic_services:contact:maccabi",
+            text="Call 3555* for general customer service.",
+            quote="מכבי: 3555*", supported=False)
+        azure = SimpleNamespace(embeddings=FakeEmbeddings(),
+                                chat=SimpleNamespace(completions=completions))
+        service = ChatService(azure, SOURCE, self.target, "test", "gpt-4o")
+        reply, citations = asyncio.run(service.answer_contact(
+            "מה מספר הטלפון של מכבי?", "מכבי"))
+        self.assertIn("3555*", reply)
+        self.assertIn("[1]", reply)
+        self.assertNotIn("שלוחה", reply)
+        self.assertNotIn("optometry", reply)
+        self.assertEqual(len(citations), 1)
+        self.assertEqual(citations[0]["tier"], None)
+        self.assertIn("3555*", citations[0]["excerpt"])
 
 
 if __name__ == "__main__":

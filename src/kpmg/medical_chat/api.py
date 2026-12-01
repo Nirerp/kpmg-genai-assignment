@@ -132,6 +132,29 @@ def ready() -> dict[str, str]:
     return {"status": "ready"}
 
 
+async def _answer_with_errors(service: ChatService, question: str, hmo: str,
+                              tier: str | None, history: list[dict], phase: str):
+    try:
+        return (await service.answer_contact(question, hmo) if tier is None else
+                await service.answer(question, hmo, tier, history))
+    except GroundingError as error:
+        logger.error("grounding_failed", extra={
+            "event": "grounding_failed", "phase": phase,
+            "request_id": request_id_var.get(), "trace_id": trace_id(),
+            "error_type": type(error).__name__,
+        })
+        raise HTTPException(status_code=502, detail="Could not verify answer sources") from error
+    except (APIError, TimeoutError) as error:
+        logger.error("azure_chat_failed", extra={
+            "event": "azure_chat_failed", "phase": phase,
+            "request_id": request_id_var.get(), "trace_id": trace_id(),
+            "error_type": type(error).__name__,
+        })
+        raise HTTPException(status_code=502, detail="Answer generation unavailable") from error
+    except (ValueError, OSError, sqlite3.DatabaseError) as error:
+        raise HTTPException(status_code=503, detail="Knowledge index unavailable") from error
+
+
 @app.post("/v1/medical-chat/turn", response_model=TurnResponse)
 async def turn(request: TurnRequest, service: ChatService = Depends(get_chat_service)):
     if request.phase == "collect":
@@ -157,6 +180,17 @@ async def turn(request: TurnRequest, service: ChatService = Depends(get_chat_ser
             raise HTTPException(status_code=502, detail="Collection service unavailable") from error
         except ValueError as error:
             raise HTTPException(status_code=503, detail="Azure settings unavailable") from error
+        if result.public_contact_question and result.contact_hmo in HMOS:
+            reply, citations = await _answer_with_errors(
+                service, result.public_contact_question, result.contact_hmo,
+                None, [], "collect")
+            return TurnResponse(
+                phase=result.phase, reply=f"{reply}\n\n{result.reply}",
+                profile=result.profile,
+                confirmed=result.confirmed,
+                awaiting_confirmation=result.awaiting_confirmation,
+                citations=citations, request_id=request_id_var.get(),
+            )
         return TurnResponse(
             phase=result.phase, reply=result.reply, profile=result.profile,
             confirmed=result.confirmed,
@@ -167,27 +201,9 @@ async def turn(request: TurnRequest, service: ChatService = Depends(get_chat_ser
     tier = request.profile.get("insuranceTier")
     if not request.confirmed or profile_issues(request.profile):
         raise HTTPException(status_code=409, detail="Confirm a valid profile before Q&A")
-    try:
-        reply, citations = await service.answer(
-            request.message, str(hmo), str(tier),
-            [message.model_dump() for message in request.history],
-        )
-    except GroundingError as error:
-        logger.error("grounding_failed", extra={
-            "event": "grounding_failed", "phase": "qa",
-            "request_id": request_id_var.get(), "trace_id": trace_id(),
-            "error_type": type(error).__name__,
-        })
-        raise HTTPException(status_code=502, detail="Could not verify answer sources") from error
-    except (APIError, TimeoutError) as error:
-        logger.error("azure_chat_failed", extra={
-            "event": "azure_chat_failed", "phase": "qa",
-            "request_id": request_id_var.get(), "trace_id": trace_id(),
-            "error_type": type(error).__name__,
-        })
-        raise HTTPException(status_code=502, detail="Answer generation unavailable") from error
-    except (ValueError, OSError, sqlite3.DatabaseError) as error:
-        raise HTTPException(status_code=503, detail="Knowledge index unavailable") from error
+    reply, citations = await _answer_with_errors(
+        service, request.message, str(hmo), str(tier),
+        [message.model_dump() for message in request.history], "qa")
     return TurnResponse(phase="qa", reply=reply, profile=request.profile,
                         confirmed=True, citations=citations,
                         request_id=request_id_var.get())
