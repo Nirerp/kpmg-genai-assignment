@@ -1,4 +1,6 @@
 import json
+import shutil
+import subprocess
 import unittest
 
 import httpx
@@ -7,6 +9,36 @@ from kpmg.medical_chat.ui import render_state, send_turn
 
 
 class MedicalUiTests(unittest.TestCase):
+    def test_browser_stage_draws_preview_without_server_round_trip(self):
+        import medical_chat_app as app
+
+        stage = getattr(app, "STAGE_TURN", None)
+        self.assertIsNotNone(stage)
+        if not shutil.which("node"):
+            self.skipTest("Node is needed to evaluate the browser-only callback")
+        script = """
+const stage = eval(process.argv[1]);
+const store = new Map();
+global.sessionStorage = {getItem: key => store.get(key) || null,
+                         setItem: (key, value) => store.set(key, value),
+                         removeItem: key => store.delete(key)};
+const raw = JSON.stringify({phase:'collect',profile:{},confirmed:false,
+                            history:[],transcript:[{role:'assistant',content:'Welcome'}]});
+const output = stage('מה <b>ההטבות?</b>', raw,
+                     [{role:'assistant',content:'Welcome'}]);
+if (output.length !== 5 || output[0].length !== 3 ||
+    !output[0][1].content.includes('&lt;b&gt;') ||
+    !output[0][2].content.includes('chat-loading') ||
+    output[2] !== '' || output[3] !== 'מה <b>ההטבות?</b>' ||
+    output[4].interactive !== false ||
+    JSON.parse(output[1]).history.length !== 0 ||
+    JSON.parse(output[1])._request_token !==
+        store.get('kpmg-medical-chat-session-pending')) process.exit(1);
+"""
+        result = subprocess.run(["node", "-e", script, stage],
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_turn_sends_client_state_and_keeps_citations(self):
         seen = []
 
@@ -183,22 +215,71 @@ class MedicalUiTests(unittest.TestCase):
                         if component["props"].get("elem_id") == "chat-message")
         send = next(component for component in demo.config["components"]
                     if component["props"].get("elem_id") == "chat-send")
-        send_dependency = next(event for event in demo.config["dependencies"]
-                               if event["id"] == send_events[0][0])
-        self.assertEqual(set(send_dependency["targets"]),
+        stage_dependency = next(event for event in demo.config["dependencies"]
+                                if set(event["targets"]) ==
+                                {(send["id"], "click"), (composer["id"], "submit")})
+        self.assertEqual(set(stage_dependency["targets"]),
                          {(send["id"], "click"), (composer["id"], "submit")})
         load_events = [event for event in demo.config["dependencies"]
                        if any(target[1] == "load" for target in event["targets"])]
         self.assertEqual(len(load_events), 1)
         self.assertNotIn(chatbot["id"], load_events[0]["outputs"])
+        clear_button = next(component for component in demo.config["components"]
+                            if component["props"].get("elem_id") == "chat-clear")
         clear_event = next(event for event in demo.config["dependencies"]
-                           if event["targets"][0][1] == "click" and
-                           not event["backend_fn"] and not event["trigger_after"])
-        self.assertEqual(len(clear_event["outputs"]), 14)
+                           if event["targets"] == [(clear_button["id"], "click")])
+        self.assertEqual(len(clear_event["outputs"]), 17)
         commit_events = [event for event in demo.config["dependencies"]
                          if event["trigger_after"] is not None]
         self.assertEqual(sorted(len(event["outputs"]) for event in commit_events),
-                         [8, 10])
+                         [5, 8, 11])
+
+    def test_submit_stages_preview_without_queue_before_api_request(self):
+        from medical_chat_app import build_app
+
+        demo = build_app()
+        chatbot = next(component for component in demo.config["components"]
+                       if component.get("type") == "chatbot" and
+                       component["props"]["visible"])
+        send = next(component for component in demo.config["components"]
+                    if component["props"].get("elem_id") == "chat-send")
+        composer = next(component for component in demo.config["components"]
+                        if component["props"].get("elem_id") == "chat-message")
+        stage = next(event for event in demo.config["dependencies"]
+                     if set(event["targets"]) ==
+                     {(send["id"], "click"), (composer["id"], "submit")})
+        self.assertFalse(stage["queue"])
+        self.assertFalse(stage["backend_fn"])
+        self.assertIn(chatbot["id"], stage["outputs"])
+        self.assertIn(send["id"], stage["outputs"])
+        backend_id = next(event_id for event_id, event in demo.fns.items()
+                          if event.fn is send_turn)
+        backend = next(event for event in demo.config["dependencies"]
+                       if event["id"] == backend_id)
+        self.assertEqual(backend["trigger_after"], stage["id"])
+        self.assertNotIn(chatbot["id"], backend["outputs"])
+
+    def test_clearing_session_invalidates_in_flight_api_result(self):
+        import medical_chat_app as app
+
+        if not shutil.which("node"):
+            self.skipTest("Node is needed to evaluate the browser-only callback")
+        script = """
+const store = new Map([['kpmg-medical-chat-session-pending', 'old-token']]);
+global.sessionStorage = {getItem: key => store.get(key) || null,
+                         setItem: (key, value) => store.set(key, value),
+                         removeItem: key => store.delete(key)};
+const clear = eval(process.argv[1]);
+if (clear().length !== 17) process.exit(1);
+const commit = eval(process.argv[2]);
+const old = commit([{role:'user',content:'old'}],
+                   JSON.stringify({_request_token:'old-token'}), '', '', '');
+if (old[0].__type__ !== 'update' || old[5].__type__ !== 'update') process.exit(2);
+"""
+        result = subprocess.run(["node", "-e", script,
+                                 app.CLEAR_SESSION, app.COMMIT_SESSION],
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_chat_layout_fills_viewport_and_hides_old_sources_panel(self):
         from medical_chat_app import build_app
