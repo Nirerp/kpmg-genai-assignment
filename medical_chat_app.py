@@ -49,7 +49,8 @@ LOAD_SESSION = """(raw) => {
                 event.stopImmediatePropagation();
                 return;
             }
-            if (event.ctrlKey || event.altKey || event.metaKey) return;
+            if (!event.shiftKey && (event.ctrlKey || event.altKey || event.metaKey))
+                return;
             event.preventDefault();
             event.stopImmediatePropagation();
             if (event.shiftKey) {
