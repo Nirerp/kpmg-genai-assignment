@@ -163,7 +163,13 @@ class ChatService:
                 if any(number not in re.findall(r"[0-9]+(?:[.,][0-9]+)?%?", quote)
                        for number in re.findall(r"[0-9]+(?:[.,][0-9]+)?%?", text)):
                     raise GroundingError("Claim contains an unsupported amount")
-                verification_items.append({"claim": text, "source_quote": quote})
+                source_record = by_id[source_ids[0]]
+                verification_items.append({
+                    "claim": text, "source_quote": quote,
+                    "service": source_record.service,
+                    "hmo": source_record.hmo,
+                    "tier": source_record.tier,
+                })
                 labels = []
                 for source_id in source_ids:
                     numbered.setdefault(source_id, len(numbered) + 1)
@@ -176,9 +182,12 @@ class ChatService:
                         messages=[
                             {"role": "system", "content":
                              "Check whether EVERY claim is strictly supported by its "
-                             "source_quote, including Hebrew-to-English translation. "
+                             "source_quote plus its service, hmo, and tier metadata, "
+                             "including Hebrew-to-English translation. Treat the metadata "
+                             "as evidence for the service and eligibility context. "
                              "Reject changed amounts, missing limits, added eligibility, "
-                             "negation, or any condition absent from the quote. "
+                             "negation, or any condition absent from both the quote "
+                             "and source metadata. "
                              "Return supported=false if any claim is unsupported."},
                             {"role": "user", "content": json.dumps(
                                 verification_items, ensure_ascii=False)},
