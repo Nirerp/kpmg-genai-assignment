@@ -64,6 +64,15 @@ class MedicalRetrievalTests(unittest.TestCase):
         self.assertEqual(short_name[0].record.source_id,
                          "alternative_services:r1:maccabi:gold")
 
+    def test_contact_search_needs_no_membership_tier(self):
+        with closing(open_index(SOURCE, self.target, "test")) as db:
+            hits = search(db, "טלפון מכבי", "מכבי", None, None, mode="bm25")
+        self.assertTrue(hits)
+        self.assertTrue(all(hit.record.kind == "contact" and
+                            hit.record.hmo == "מכבי" and
+                            hit.record.tier is None for hit in hits))
+        self.assertIn("3555", hits[0].record.benefit)
+
 
 if __name__ == "__main__":
     unittest.main()

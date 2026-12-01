@@ -36,11 +36,11 @@ def _cosine(left: list[float], right: bytes) -> float:
     return dot / norms if norms else 0.0
 
 
-def search(db: sqlite3.Connection, question: str, hmo: str, tier: str,
+def search(db: sqlite3.Connection, question: str, hmo: str, tier: str | None,
            query_vector: list[float] | None, *, mode: str = "hybrid",
            limit: int = 8) -> list[SearchHit]:
-    if hmo not in HMOS or tier not in TIERS or not question.strip():
-        raise ValueError("Question, HMO, and tier are required")
+    if hmo not in HMOS or (tier is not None and tier not in TIERS) or not question.strip():
+        raise ValueError("Question and HMO are required; tier must be valid when supplied")
     if mode not in ("exact", "bm25", "vector", "hybrid") or not 1 <= limit <= 30:
         raise ValueError("Invalid retrieval mode or limit")
     if mode in ("vector", "hybrid") and (

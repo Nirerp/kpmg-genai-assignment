@@ -2,7 +2,9 @@
 
 from dataclasses import dataclass
 import json
+import re
 
+from .kb import HMOS
 from .profile import profile_issues
 from .telemetry import logger, request_id_var, trace_id, tracer
 
@@ -20,6 +22,7 @@ PROFILE_SCHEMA = {
     "additionalProperties": False,
 }
 PROFILE_KEYS = tuple(PROFILE_SCHEMA["properties"])
+PHONE_REQUEST = re.compile(r"טלפון|מספר|מוקד|phone|hotline|call|number", re.I)
 COLLECTION_SCHEMA = {
     "type": "object", "properties": {
         "profile": PROFILE_SCHEMA,
@@ -27,9 +30,11 @@ COLLECTION_SCHEMA = {
         "ask_confirmation": {"type": "boolean"},
         "user_confirmed": {"type": "boolean"},
         "next_field": {"type": "string", "enum": ["", *PROFILE_KEYS]},
+        "public_contact_question": {"type": "string"},
+        "contact_hmo": {"type": "string", "enum": ["", *HMOS]},
     },
     "required": ["profile", "reply", "ask_confirmation", "user_confirmed",
-                 "next_field"],
+                 "next_field", "public_contact_question", "contact_hmo"],
     "additionalProperties": False,
 }
 CORRECTION_SCHEMA = {
@@ -49,6 +54,8 @@ class CollectionResult:
     profile: dict
     awaiting_confirmation: bool
     confirmed: bool
+    public_contact_question: str = ""
+    contact_hmo: str = ""
 
 
 async def collect_turn(azure, message: str, profile: dict, history: list[dict],
@@ -70,7 +77,14 @@ async def collect_turn(azure, message: str, profile: dict, history: list[dict],
         "Never invent information. Use empty strings and null for "
         "unknown fields. When all details are present, summarize them and ask the "
         "user to confirm or correct them. Only set user_confirmed=true if the user "
-        "explicitly confirms an earlier summary."
+        "explicitly confirms an earlier summary. If the latest message asks for "
+        "a public phone number of a named health fund, set "
+        "public_contact_question to that question and contact_hmo to the fund, "
+        "including when insurance tier or other profile fields are unknown. "
+        "Use the current profile's HMO if the user clearly asks for their own fund. "
+        "Do not classify websites or membership benefits as public phone questions. "
+        "Do not invent a contact answer; the knowledge service will answer it. "
+        "Otherwise leave those two fields empty."
     )
     context = {"current_profile": profile, "validation_issues": issues,
                "awaiting_confirmation": awaiting_confirmation,
@@ -100,6 +114,7 @@ async def collect_turn(azure, message: str, profile: dict, history: list[dict],
             updated[key] = profile[key]
 
     if history and history[-1]["role"] == "assistant" and \
+            "[1]" not in history[-1]["content"] and \
             not awaiting_confirmation and not data["user_confirmed"]:
         with tracer.start_as_current_span("chat.collection_answer_repair", record_exception=False):
             repair = await azure.chat.completions.create(
@@ -196,5 +211,44 @@ async def collect_turn(azure, message: str, profile: dict, history: list[dict],
         "request_id": request_id_var.get(), "trace_id": trace_id(),
         "missing_fields": new_issues,
     })
+    contact_question = data["public_contact_question"].strip()
+    if (not PHONE_REQUEST.search(message) or
+            not PHONE_REQUEST.search(contact_question) or
+            data["contact_hmo"] not in HMOS):
+        contact_question = ""
+    if contact_question and not confirmed:
+        language = "Hebrew" if any("\u0590" <= char <= "\u05ff" for char in message) \
+            else "English"
+        with tracer.start_as_current_span("chat.collection_contact_followup",
+                                          record_exception=False):
+            followup = await azure.chat.completions.create(
+                model=deployment,
+                messages=[
+                    {"role": "system", "content":
+                     "Continue collecting the user's profile in the requested language. "
+                     "Ask naturally for one missing or invalid field, choosing the next "
+                     "field yourself. If none are missing, summarize the whole profile "
+                     "and ask for confirmation. Do not answer any contact question or "
+                     "mention a phone number or website."},
+                    {"role": "user", "content": json.dumps({
+                        "profile": updated, "missing_fields": new_issues,
+                        "language": language,
+                    }, ensure_ascii=False)},
+                ],
+                response_format={"type": "json_schema", "json_schema": {
+                    "name": "collection_contact_followup", "strict": True,
+                    "schema": CORRECTION_SCHEMA,
+                }},
+            )
+        try:
+            reply = json.loads(followup.choices[0].message.content or "")["reply"].strip()
+            if not reply:
+                raise CollectionError("Empty contact follow-up")
+        except (KeyError, IndexError, TypeError, AttributeError,
+                json.JSONDecodeError) as error:
+            raise CollectionError("Invalid contact follow-up") from error
+        awaiting = not new_issues
     return CollectionResult("qa" if confirmed else "collect", reply, updated,
-                            awaiting, confirmed)
+                            awaiting, confirmed,
+                            contact_question,
+                            data["contact_hmo"])

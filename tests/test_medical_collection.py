@@ -2,6 +2,7 @@ import asyncio
 import json
 from types import SimpleNamespace
 import unittest
+from unittest.mock import AsyncMock
 
 from fastapi.testclient import TestClient
 
@@ -16,19 +17,26 @@ PROFILE = {"firstName": "Alice", "lastName": "Sample", "idNumber": "123456782",
 
 class FakeCompletions:
     def __init__(self, profile=PROFILE, ask_confirmation=True, user_confirmed=False,
-                 reply="Please confirm these details.", next_field="", repaired_profile=None):
+                 reply="Please confirm these details.", next_field="", repaired_profile=None,
+                 public_contact_question="", contact_hmo=""):
         self.profile = profile
         self.ask_confirmation = ask_confirmation
         self.user_confirmed = user_confirmed
         self.reply = reply
         self.next_field = next_field
         self.repaired_profile = repaired_profile or profile
+        self.public_contact_question = public_contact_question
+        self.contact_hmo = contact_hmo
         self.correction_called = False
         self.repair_called = False
 
     async def create(self, **kwargs):
         schema = kwargs["response_format"]["json_schema"]["name"]
-        if schema in ("collection_correction", "collection_resummary"):
+        if schema == "collection_contact_followup":
+            context = json.loads(kwargs["messages"][1]["content"])
+            payload = {"reply": "Please confirm all profile details." if not
+                       context["missing_fields"] else "מה השם שלך?"}
+        elif schema in ("collection_correction", "collection_resummary"):
             self.correction_called = True
             if schema == "collection_resummary":
                 payload = {"reply": "Please confirm these details."}
@@ -43,7 +51,9 @@ class FakeCompletions:
             payload = {"profile": self.profile, "reply": self.reply,
                        "ask_confirmation": self.ask_confirmation,
                        "user_confirmed": self.user_confirmed,
-                       "next_field": self.next_field}
+                       "next_field": self.next_field,
+                       "public_contact_question": self.public_contact_question,
+                       "contact_hmo": self.contact_hmo}
         return SimpleNamespace(choices=[SimpleNamespace(
             message=SimpleNamespace(content=json.dumps(payload)))],
             usage=SimpleNamespace(prompt_tokens=60, completion_tokens=25))
@@ -150,6 +160,19 @@ class MedicalCollectionTests(unittest.TestCase):
         self.assertTrue(result.awaiting_confirmation)
         self.assertEqual(result.reply, "Please confirm these details.")
 
+    def test_answer_repair_skips_prior_cited_contact_answer(self):
+        before = {**PROFILE, "age": None, "idNumber": ""}
+        after = {**before, "age": 35}
+        completions = FakeCompletions(
+            profile=after, repaired_profile=after,
+            reply="What is your ID number?", next_field="idNumber",
+            ask_confirmation=False)
+        azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+        asyncio.run(collect_turn(
+            azure, "I am 35", before,
+            [{"role": "assistant", "content": "מכבי: 3555* [1]"}], False))
+        self.assertFalse(completions.repair_called)
+
     def test_api_collection_returns_client_owned_state(self):
         completions = FakeCompletions()
         service = SimpleNamespace(_client=lambda: SimpleNamespace(
@@ -188,6 +211,94 @@ class MedicalCollectionTests(unittest.TestCase):
             self.assertEqual(followup.status_code, 200)
         finally:
             api.app.dependency_overrides.clear()
+
+    def test_public_contact_question_gets_cited_answer_during_collection(self):
+        partial = {key: "" for key in PROFILE}
+        partial["age"] = None
+        partial["hmoName"] = "מכבי"
+        completions = FakeCompletions(
+            profile=partial, ask_confirmation=False, next_field="firstName",
+            reply="מה השם שלך?", public_contact_question="מה מספר הטלפון של מכבי?",
+            contact_hmo="מכבי")
+        citation = {"source_id": "optometry_services:contact:maccabi",
+                    "source_file": "optometry_services.html", "source_row": None,
+                    "service": "פרטי קשר", "hmo": "מכבי", "tier": None,
+                    "excerpt": "מכבי: 3555*"}
+        service = SimpleNamespace(
+            _client=lambda: SimpleNamespace(chat=SimpleNamespace(completions=completions)),
+            answer_contact=AsyncMock(return_value=("3555* [1]", [citation])))
+        api.app.dependency_overrides[api.get_chat_service] = lambda: service
+        try:
+            response = TestClient(api.app).post("/v1/medical-chat/turn", json={
+                "phase": "collect", "message": "מה מספר הטלפון של מכבי?",
+                "profile": {}, "history": [],
+            })
+        finally:
+            api.app.dependency_overrides.clear()
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["phase"], "collect")
+        self.assertFalse(response.json()["confirmed"])
+        self.assertIn("3555* [1]", response.json()["reply"])
+        self.assertIn("מה השם שלך?", response.json()["reply"])
+        self.assertEqual(response.json()["citations"], [citation])
+        self.assertEqual(service.answer_contact.await_args.args[1], "מכבי")
+
+    def test_contact_answer_keeps_new_profile_confirmation_visible(self):
+        completions = FakeCompletions(
+            profile=PROFILE, ask_confirmation=True,
+            reply="Please confirm all profile details.",
+            public_contact_question="What is Maccabi's phone number?",
+            contact_hmo="מכבי")
+        service = SimpleNamespace(
+            _client=lambda: SimpleNamespace(chat=SimpleNamespace(completions=completions)),
+            answer_contact=AsyncMock(return_value=("Call 3555* [1]", [])))
+        api.app.dependency_overrides[api.get_chat_service] = lambda: service
+        try:
+            response = TestClient(api.app).post("/v1/medical-chat/turn", json={
+                "phase": "collect", "message": "My ID is 123456782. What's Maccabi's phone?",
+                "profile": {}, "history": [],
+            })
+        finally:
+            api.app.dependency_overrides.clear()
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["awaiting_confirmation"])
+        self.assertIn("Call 3555* [1]", response.json()["reply"])
+        self.assertIn("Please confirm all profile details.", response.json()["reply"])
+
+    def test_generic_website_request_is_not_routed_to_service_specific_url(self):
+        partial = {key: "" for key in PROFILE}
+        partial["age"] = None
+        completions = FakeCompletions(
+            profile=partial, ask_confirmation=False, next_field="firstName",
+            reply="What is your first name?",
+            public_contact_question="What is Maccabi's website?", contact_hmo="מכבי")
+        azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+        result = asyncio.run(collect_turn(
+            azure, "What is Maccabi's website?", {}, [], False))
+        self.assertEqual(result.public_contact_question, "")
+
+    def test_contact_answer_does_not_repeat_uncited_model_phone_claim(self):
+        partial = {key: "" for key in PROFILE}
+        partial["age"] = None
+        partial["hmoName"] = "מכבי"
+        completions = FakeCompletions(
+            profile=partial, ask_confirmation=False, next_field="firstName",
+            reply="Maccabi phone is 3555*, trust me.",
+            public_contact_question="מה מספר הטלפון של מכבי?", contact_hmo="מכבי")
+        service = SimpleNamespace(
+            _client=lambda: SimpleNamespace(chat=SimpleNamespace(completions=completions)),
+            answer_contact=AsyncMock(return_value=("מכבי: 3555* [1]", [])))
+        api.app.dependency_overrides[api.get_chat_service] = lambda: service
+        try:
+            response = TestClient(api.app).post("/v1/medical-chat/turn", json={
+                "phase": "collect", "message": "מה מספר הטלפון של מכבי?",
+                "profile": {}, "history": [],
+            })
+        finally:
+            api.app.dependency_overrides.clear()
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn("trust me", response.json()["reply"])
+        self.assertIn("מה השם שלך?", response.json()["reply"])
 
 
 if __name__ == "__main__":

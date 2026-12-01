@@ -74,9 +74,10 @@ class ChatService:
         )
         return self.azure
 
-    async def answer(self, question: str, hmo: str, tier: str,
+    async def answer(self, question: str, hmo: str, tier: str | None,
                      history: list[dict]) -> tuple[str, list[dict]]:
         azure = self._client()
+        phase = "collect" if tier is None else "qa"
         vector = None
         with tracer.start_as_current_span("chat.embedding", record_exception=False):
             try:
@@ -85,7 +86,7 @@ class ChatService:
                 vector = result.data[0].embedding
             except (APIError, TimeoutError) as error:
                 logger.warning("embedding_failed", extra={
-                    "event": "embedding_failed", "phase": "qa",
+                    "event": "embedding_failed", "phase": phase,
                     "request_id": request_id_var.get(), "trace_id": trace_id(),
                     "error_type": type(error).__name__,
                 })
@@ -97,7 +98,7 @@ class ChatService:
                               mode="hybrid" if vector else "bm25")
             span.set_attribute("result_count", len(hits))
             logger.info("retrieval_complete", extra={
-                "event": "retrieval_complete", "phase": "qa",
+                "event": "retrieval_complete", "phase": phase,
                 "request_id": request_id_var.get(), "trace_id": trace_id(),
                 "result_count": len(hits),
                 "source_ids": [hit.record.source_id for hit in hits],
@@ -134,7 +135,7 @@ class ChatService:
                 span.set_attribute("input_tokens", usage.prompt_tokens)
                 span.set_attribute("output_tokens", usage.completion_tokens)
                 logger.info("generation_complete", extra={
-                    "event": "generation_complete", "phase": "qa",
+                    "event": "generation_complete", "phase": phase,
                     "request_id": request_id_var.get(), "trace_id": trace_id(),
                     "input_tokens": usage.prompt_tokens,
                     "output_tokens": usage.completion_tokens,
@@ -206,6 +207,57 @@ class ChatService:
             return " ".join(parts) if parts else _no_evidence(question), citations
         except (KeyError, TypeError, AttributeError, json.JSONDecodeError) as error:
             raise GroundingError("Invalid grounded answer format") from error
+
+    async def answer_contact(self, question: str, hmo: str) -> tuple[str, list[dict]]:
+        """Use exact source text for public contact details without a tier."""
+        with closing(open_index(self.source_dir, self.index_path,
+                                self.embedding_deployment)) as db:
+            hits = search(db, question, hmo, None, None, mode="bm25", limit=1)
+            if hits:
+                record = hits[0].record
+                citation = {
+                    "source_id": record.source_id, "source_file": record.source_file,
+                    "source_row": record.source_row, "service": record.service,
+                    "hmo": record.hmo, "tier": None, "excerpt": record.benefit,
+                }
+            else:
+                row = db.execute(
+                    "SELECT source_id, source_file, source_row, service, hmo, tier, benefit "
+                    "FROM records WHERE kind='contact' AND hmo=? "
+                    "ORDER BY source_id LIMIT 1", (hmo,)).fetchone()
+                if row is None:
+                    return _no_evidence(question), []
+                citation = dict(zip(
+                    ("source_id", "source_file", "source_row", "service", "hmo",
+                     "tier", "excerpt"), row, strict=True))
+        listed_number = re.search(r"(?<!\d)\d{4}\*(?!\d)", citation["excerpt"])
+        if listed_number and re.search(r"טלפון|phone|call|number", question, re.I):
+            logger.info("contact_source_answer", extra={
+                "event": "contact_source_answer", "phase": "collect",
+                "request_id": request_id_var.get(), "trace_id": trace_id(),
+                "source_ids": [citation["source_id"]],
+            })
+            number = listed_number.group()
+            reply = (f"מספר הטלפון של {hmo}: {number} [1]" if any(
+                "\u0590" <= char <= "\u05ff" for char in question
+            ) else f"The listed phone number for {hmo} is {number} [1]")
+            return reply, [citation]
+
+        try:
+            reply, citations = await self.answer(question, hmo, None, [])
+            if citations:
+                return reply, citations
+        except GroundingError:
+            pass
+        logger.warning("contact_source_fallback", extra={
+            "event": "contact_source_fallback", "phase": "collect",
+            "request_id": request_id_var.get(), "trace_id": trace_id(),
+            "source_ids": [citation["source_id"]],
+        })
+        prefix = "פרטי הקשר במקור שסופק: " if any(
+            "\u0590" <= char <= "\u05ff" for char in question
+        ) else "Contact details in the supplied source: "
+        return f"{prefix}{citation['excerpt']} [1]", [citation]
 
     def source(self, source_id: str) -> dict | None:
         with closing(open_index(self.source_dir, self.index_path,
