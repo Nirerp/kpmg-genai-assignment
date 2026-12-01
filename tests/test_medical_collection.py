@@ -224,6 +224,12 @@ class MedicalCollectionTests(unittest.TestCase):
         self.assertEqual(result.public_contact_question, "")
         self.assertNotIn("עודכנו", result.reply)
 
+    def test_conflicting_confirmation_verdicts_cannot_open_qa(self):
+        completions = FakeCompletions(profile=PROFILE, user_confirmed=False, review_approved=True)
+        azure = SimpleNamespace(chat=SimpleNamespace(completions=completions))
+        with self.assertRaises(CollectionError):
+            asyncio.run(collect_turn(azure, "I confirm provided my tier is Silver", PROFILE, [], True))
+
     def test_common_explicit_confirmation_phrases(self):
         for message in ("כן, הכל נכון", "מאשר את הפרטים", "Every detail in that summary checks out"):
             with self.subTest(message=message):
