@@ -73,31 +73,143 @@ CLEAR_SESSION = f"""() => {{
 }}"""
 
 CSS = """
-body, .gradio-container { background: #edf5fc !important; color: #172d4a; }
-.gradio-container { max-width: 980px !important; margin: auto !important; }
-#hero { background: linear-gradient(120deg,#00338d,#005eb8); color: white;
-        padding: 1.5rem 2rem; border-radius: 14px; margin-bottom: 1rem; }
-#hero h1, #hero p { color: white; margin: 0.3rem 0; }
-#sources { background: white; border: 1px solid #d2e3f4; border-radius: 12px;
-           padding: 1rem 1.25rem; min-height: 90px; }
+:root {
+    --chat-blue: #00338d;
+    --chat-blue-hover: #005eb8;
+    --chat-text: #183153;
+    --chat-muted: #5d718c;
+    --chat-border: #d6e3f0;
+}
+body, .gradio-container {
+    background: #f3f8fd !important;
+    color: var(--chat-text) !important;
+}
+.gradio-container {
+    max-width: none !important;
+    width: 100% !important;
+    padding: 0 !important;
+}
+#chat-shell {
+    width: min(100%, 1040px);
+    min-height: 100dvh;
+    margin: 0 auto;
+    padding: 18px clamp(16px, 3vw, 36px) 22px;
+    gap: 12px;
+}
+#chat-header {
+    align-items: center;
+    border-bottom: 1px solid var(--chat-border);
+    padding-bottom: 14px;
+}
+.chat-brand { display: flex; align-items: center; gap: 12px; }
+.chat-brand-mark {
+    display: inline-grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    background: var(--chat-blue);
+    color: white;
+    font-size: 23px;
+    font-weight: 600;
+}
+.chat-brand h1 { margin: 0; color: var(--chat-text); font-size: 1.15rem; line-height: 1.3; }
+.chat-brand .mobile-title { display: none; }
+.chat-brand p { margin: 2px 0 0; color: var(--chat-muted); font-size: 0.85rem; }
+#chat-clear { min-width: 104px; max-width: 120px; align-self: center; }
+#chat-status {
+    width: fit-content;
+    border: 1px solid #cbdcf3;
+    border-radius: 999px;
+    padding: 4px 12px;
+    background: #e9f2fc;
+    color: var(--chat-blue);
+    font-size: 0.82rem;
+    font-weight: 600;
+}
+#chat-status p { margin: 0; }
+#chat-thread {
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    box-shadow: none !important;
+}
+#chat-thread .answer-sources {
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid var(--chat-border);
+    color: var(--chat-muted);
+    font-size: 0.86rem;
+    line-height: 1.5;
+}
+#chat-thread .answer-sources ol { margin: 8px 0 0; padding-inline-start: 1.4rem; }
+#chat-thread .answer-sources li { margin: 0 0 8px; padding-inline-start: 4px; }
+#chat-thread .answer-sources strong { color: var(--chat-text); }
+#chat-composer {
+    align-items: flex-end;
+    gap: 10px;
+    border: 1px solid var(--chat-border);
+    border-radius: 18px;
+    padding: 8px;
+    background: #fff;
+    box-shadow: 0 8px 28px rgba(17, 54, 102, 0.08);
+}
+#chat-message { border: 0 !important; background: transparent !important; }
+#chat-message textarea {
+    border: 0 !important;
+    background: transparent !important;
+    color: var(--chat-text) !important;
+    font-size: 1rem !important;
+    line-height: 1.5 !important;
+}
+#chat-send {
+    min-width: 84px;
+    max-width: 94px;
+    min-height: 44px;
+    border-radius: 12px;
+    background: var(--chat-blue) !important;
+}
+#chat-send:hover { background: var(--chat-blue-hover) !important; }
+#chat-clear:focus-visible, #chat-send:focus-visible, #chat-message textarea:focus-visible {
+    outline: 2px solid var(--chat-blue-hover) !important;
+    outline-offset: 2px;
+}
+@media (max-width: 600px) {
+    #chat-shell { padding: 12px 12px 16px; gap: 10px; }
+    .chat-brand p { display: none; }
+    .chat-brand h1 { font-size: 1rem; }
+    .chat-brand .desktop-title { display: none; }
+    .chat-brand .mobile-title { display: inline; }
+    #chat-clear { min-width: 86px; }
+    #chat-send { min-width: 70px; }
+}
 """
 
 
 def build_app() -> gr.Blocks:
-    with gr.Blocks(title="Medical services assistant") as demo:
-        gr.HTML("<div id='hero'><h1>Medical services assistant</h1>"
-                "<p>Ask in Hebrew or English. First, tell me about your health fund "
-                "membership.</p></div>")
-        status = gr.Markdown("Collecting details")
-        chat = gr.Chatbot(height=450, label="Conversation", buttons=[])
-        with gr.Row():
-            message = gr.Textbox(label="Your message / ההודעה שלך", lines=2,
-                                 placeholder="Tell me about yourself, or ask a question…",
-                                 scale=7)
-            send = gr.Button("Send", variant="primary", scale=1)
-        clear = gr.Button("Clear this session", variant="secondary")
-        gr.Markdown("### Sources for the latest answer")
-        sources = gr.HTML("No sources for this turn.", elem_id="sources")
+    with gr.Blocks(title="Medical services assistant", fill_height=True,
+                   fill_width=True) as demo:
+        with gr.Column(elem_id="chat-shell"):
+            with gr.Row(elem_id="chat-header"):
+                gr.HTML("<div class='chat-brand'>"
+                        "<span class='chat-brand-mark' aria-hidden='true'>+</span>"
+                        "<div><h1><span class='desktop-title'>Medical services assistant</span>"
+                        "<span class='mobile-title'>Medical assistant</span></h1>"
+                        "<p>Ask in Hebrew or English about your health fund.</p>"
+                        "</div></div>")
+                clear = gr.Button("New chat", variant="secondary", elem_id="chat-clear")
+            status = gr.Markdown("Collecting details", elem_id="chat-status")
+            chat = gr.Chatbot(height="max(280px, calc(100dvh - 365px))", show_label=False,
+                              layout="panel", buttons=[], elem_id="chat-thread",
+                              placeholder="Tell me about your health fund to get started.")
+            with gr.Row(elem_id="chat-composer"):
+                message = gr.Textbox(show_label=False, container=False, lines=2,
+                                     max_lines=5, autofocus=True,
+                                     placeholder="Message / הודעה…",
+                                     elem_id="chat-message", scale=7)
+                send = gr.Button("Send", variant="primary", elem_id="chat-send",
+                                 scale=1)
+        sources = gr.HTML("", elem_id="sources", visible=False)
         state = gr.Textbox(visible=False, label="Browser session data")
         pending_chat = gr.Chatbot(visible=False, buttons=[])
         pending_state = gr.Textbox(visible=False)
