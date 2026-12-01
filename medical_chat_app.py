@@ -25,6 +25,9 @@ STAGE_TURN = r"""(message, raw, chat) => {
     }
     const skip = {__type__: 'update'};
     if (!message?.trim()) return [skip, skip, skip, '', skip];
+    if (sessionStorage.getItem(key + '-pending')) {
+        return [skip, JSON.stringify({_request_token: 'stale'}), skip, '', skip];
+    }
     const token = crypto.randomUUID();
     sessionStorage.setItem(key + '-pending', token);
     state._request_token = token;
