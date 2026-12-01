@@ -58,6 +58,36 @@ class MedicalUiTests(unittest.TestCase):
         self.assertEqual(len(state["transcript"]), 3)
         self.assertEqual(state["phase"], "qa")
 
+    def test_each_answer_keeps_its_own_sources_in_chat(self):
+        replies = iter([
+            ("Dental coverage [1]", "Dental", "dental.html", "Dental benefit"),
+            ("Optometry coverage [1]", "Optometry", "optometry.html", "Eye benefit"),
+        ])
+
+        def respond(request):
+            reply, service, filename, excerpt = next(replies)
+            return httpx.Response(200, json={
+                "phase": "qa", "reply": reply, "profile": {"hmoName": "מכבי"},
+                "confirmed": True, "awaiting_confirmation": False,
+                "citations": [{"source_id": filename, "source_file": filename,
+                               "source_row": 2, "service": service, "hmo": "מכבי",
+                               "tier": "זהב", "excerpt": excerpt}],
+                "request_id": "req-1",
+            })
+
+        client = httpx.Client(transport=httpx.MockTransport(respond),
+                              base_url="http://test")
+        first_chat, first_raw, _, _, _ = send_turn("Dental?", "", client)
+        second_chat, second_raw, _, _, _ = send_turn("Optometry?", first_raw, client)
+
+        self.assertIn("Dental benefit", first_chat[1]["content"])
+        self.assertIn("Dental benefit", second_chat[1]["content"])
+        self.assertNotIn("Eye benefit", second_chat[1]["content"])
+        self.assertIn("Eye benefit", second_chat[3]["content"])
+        self.assertNotIn("Dental benefit", second_chat[3]["content"])
+        restored, _, _, _ = render_state(second_raw)
+        self.assertEqual(restored, second_chat)
+
     def test_http_error_does_not_advance_client_state(self):
         client = httpx.Client(transport=httpx.MockTransport(
             lambda request: httpx.Response(503, json={"detail": "Unavailable"},
