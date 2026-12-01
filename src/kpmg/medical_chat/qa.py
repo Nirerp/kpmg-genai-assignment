@@ -186,7 +186,8 @@ class ChatService:
                              "including Hebrew-to-English translation. Treat the metadata "
                              "as evidence for the service and eligibility context. "
                              "Reject changed amounts, missing limits, added eligibility, "
-                             "negation, or any condition absent from the quote. "
+                             "negation, or any condition absent from both the quote "
+                             "and source metadata. "
                              "Return supported=false if any claim is unsupported."},
                             {"role": "user", "content": json.dumps(
                                 verification_items, ensure_ascii=False)},
