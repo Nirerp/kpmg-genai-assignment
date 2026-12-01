@@ -15,7 +15,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-ui = ["httpx>=0.29.0", "streamlit>=1.67.0"]
+ui = [
+    "gradio>=6.32.0",
+    "httpx>=0.29.0",
+    "streamlit>=1.67.0",
+]
 
 [build-system]
 requires = ["uv_build>=0.12.5,<0.13.0"]
