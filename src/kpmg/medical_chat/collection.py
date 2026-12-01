@@ -23,6 +23,26 @@ PROFILE_SCHEMA = {
 }
 PROFILE_KEYS = tuple(PROFILE_SCHEMA["properties"])
 PHONE_REQUEST = re.compile(r"טלפון|מספר|מוקד|phone|hotline|call|number", re.I)
+CONFIRMATIONS = frozenset({
+    "כן", "כן הפרטים נכונים", "הפרטים נכונים", "הכל נכון", "נכון",
+    "מאשר", "מאשרת", "אני מאשר", "אני מאשרת",
+    "מאשר את הפרטים", "מאשרת את הפרטים", "כן הכל נכון",
+    "אני מאשר את הפרטים", "אני מאשרת את הפרטים",
+    "כן אני מאשר", "כן אני מאשרת",
+    "כן אני מאשר את הפרטים", "כן אני מאשרת את הפרטים",
+    "yes", "yes i confirm", "i confirm", "i confirm the details",
+    "confirmed", "correct", "that's correct", "that is correct",
+    "the details are correct", "looks right", "looks correct",
+    "yes the details are correct", "yes that's correct",
+    "yes everything is correct", "everything is correct",
+})
+
+
+def _explicit_confirmation(message: str) -> bool:
+    normalized = " ".join(re.sub(r"[.,!;:،]+", " ", message.casefold()).split())
+    return normalized in CONFIRMATIONS
+
+
 COLLECTION_SCHEMA = {
     "type": "object", "properties": {
         "profile": PROFILE_SCHEMA,
@@ -32,9 +52,11 @@ COLLECTION_SCHEMA = {
         "next_field": {"type": "string", "enum": ["", *PROFILE_KEYS]},
         "public_contact_question": {"type": "string"},
         "contact_hmo": {"type": "string", "enum": ["", *HMOS]},
+        "service_question": {"type": "boolean"},
     },
     "required": ["profile", "reply", "ask_confirmation", "user_confirmed",
-                 "next_field", "public_contact_question", "contact_hmo"],
+                 "next_field", "public_contact_question", "contact_hmo",
+                 "service_question"],
     "additionalProperties": False,
 }
 CORRECTION_SCHEMA = {
@@ -77,7 +99,14 @@ async def collect_turn(azure, message: str, profile: dict, history: list[dict],
         "Never invent information. Use empty strings and null for "
         "unknown fields. When all details are present, summarize them and ask the "
         "user to confirm or correct them. Only set user_confirmed=true if the user "
-        "explicitly confirms an earlier summary. If the latest message asks for "
+        "explicitly confirms an earlier summary. A medical-service question or a "
+        "negative answer is not confirmation. Set service_question=true when the "
+        "latest message asks about services or membership benefits. If a service "
+        "question arrives before confirmation, explain that the user must first "
+        "confirm or correct the reviewed profile; do not claim it was saved or "
+        "updated. Respond only in the language of the latest user message. "
+        "Never claim that profile details were stored on the server. "
+        "If the latest message asks for "
         "a public phone number of a named health fund, set "
         "public_contact_question to that question and contact_hmo to the fund, "
         "including when insurance tier or other profile fields are unknown. "
@@ -202,20 +231,35 @@ async def collect_turn(azure, message: str, profile: dict, history: list[dict],
                 json.JSONDecodeError) as error:
             raise CollectionError("Invalid confirmation summary") from error
     confirmed = bool(awaiting_confirmation and not changed_after_review and
-                     not new_issues and data["user_confirmed"])
+                     not new_issues and data["user_confirmed"] and
+                     _explicit_confirmation(message))
     awaiting = bool(not confirmed and not new_issues and
-                    (changed_after_review or needs_fresh_summary or
+                    (awaiting_confirmation or changed_after_review or needs_fresh_summary or
                      data["ask_confirmation"]))
-    logger.info("collection_complete", extra={
-        "event": "collection_complete", "phase": "collect",
-        "request_id": request_id_var.get(), "trace_id": trace_id(),
-        "missing_fields": new_issues,
-    })
     contact_question = data["public_contact_question"].strip()
     if (not PHONE_REQUEST.search(message) or
             not PHONE_REQUEST.search(contact_question) or
             data["contact_hmo"] not in HMOS):
         contact_question = ""
+    if (awaiting_confirmation and awaiting and not changed_after_review and
+            not contact_question):
+        if any("\u0590" <= char <= "\u05ff" for char in message):
+            reply = ("כדי לענות על שאלות לגבי ההטבות שלך, יש לאשר תחילה את "
+                     "הפרטים שסיכמתי. אם הם נכונים, אפשר לכתוב 'הפרטים נכונים'; "
+                     "אחרת כתבו מה לתקן.")
+        else:
+            reply = ("Before I answer questions about your benefits, please "
+                     "confirm the details above. If they are correct, reply "
+                     "'The details are correct'; otherwise tell me what to change.")
+        logger.info("question_deferred_for_confirmation", extra={
+            "event": "question_deferred_for_confirmation", "phase": "collect",
+            "request_id": request_id_var.get(), "trace_id": trace_id(),
+        })
+    logger.info("collection_complete", extra={
+        "event": "collection_complete", "phase": "collect",
+        "request_id": request_id_var.get(), "trace_id": trace_id(),
+        "missing_fields": new_issues,
+    })
     if contact_question and not confirmed:
         language = "Hebrew" if any("\u0590" <= char <= "\u05ff" for char in message) \
             else "English"
